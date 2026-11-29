@@ -13,9 +13,22 @@ import tech.qiantong.qknow.hermes.agent.skill.LifelongSkillBankEngine;
 import tech.qiantong.qknow.hermes.benchmark.ablation.HnscdsAblationConfig;
 import tech.qiantong.qknow.hermes.benchmark.dataset.RealPublicBenchmarkLoader;
 import tech.qiantong.qknow.hermes.benchmark.evaluation.AcademicBenchmarkEvaluationHarness;
+import tech.qiantong.qknow.hermes.cognitive.adjudication.ClosedWorldEntityAdjudicator;
+import tech.qiantong.qknow.hermes.cognitive.adjudication.CounterfactualDualHypothesisAdjudicator;
+import tech.qiantong.qknow.hermes.cognitive.adjudication.ExogenousPremiseAndBimodalContractEngine;
+import tech.qiantong.qknow.hermes.cognitive.adjudication.OneShotClosedWorldRecoveryCoordinator;
+import tech.qiantong.qknow.hermes.cognitive.adjudication.OrthogonalGuardrailVerificationArbiter;
+import tech.qiantong.qknow.hermes.cognitive.adjudication.ReversibleSymbolicEntitySubstitutor;
+import tech.qiantong.qknow.hermes.cognitive.composition.BlockAlignedUnifiedPrefixFuser;
+import tech.qiantong.qknow.hermes.cognitive.composition.ManifoldConditionedWorkspaceCompiler;
+import tech.qiantong.qknow.hermes.cognitive.composition.SafeMonotonicCompositionArbiter;
+import tech.qiantong.qknow.hermes.cognitive.composition.UnifiedFourPillarControlPlane;
+import tech.qiantong.qknow.hermes.cognitive.context.HypersphericalInfoBottleneckDistiller;
 import tech.qiantong.qknow.hermes.cognitive.context.HystereticDualZoneContextFolder;
 import tech.qiantong.qknow.hermes.cognitive.context.IncrementalDeltaObservationDeduplicator;
 import tech.qiantong.qknow.hermes.cognitive.control.HypersphericalEpistemicStoppingGovernor;
+import tech.qiantong.qknow.hermes.cognitive.control.MonotonicDualSystemGate;
+import tech.qiantong.qknow.hermes.cognitive.control.PrefixInvariantBudgetCoordinator;
 import tech.qiantong.qknow.hermes.cognitive.control.StepComputePolicy;
 import tech.qiantong.qknow.hermes.cognitive.control.StepEvidenceDriftTracker;
 import tech.qiantong.qknow.hermes.cognitive.control.SupernetControlPlaneDispatcher;
@@ -27,12 +40,19 @@ import tech.qiantong.qknow.hermes.cognitive.evolution.ProgrammaticSkillSynthesiz
 import tech.qiantong.qknow.hermes.cognitive.evolution.RhoSelfPreferenceOptimizer;
 import tech.qiantong.qknow.hermes.cognitive.evolution.SleepTimeEvolutionCoordinator;
 import tech.qiantong.qknow.hermes.cognitive.evolution.VerifiedSkillHarvester;
+import tech.qiantong.qknow.hermes.cognitive.projection.BidirectionalLosslessProjector;
+import tech.qiantong.qknow.hermes.cognitive.projection.FormalAnswerProjectionEngine;
+import tech.qiantong.qknow.hermes.cognitive.projection.QuestionConditionedProjectionGuard;
 import tech.qiantong.qknow.hermes.cognitive.speculative.LatticeGatedSpeculativePrefetcher;
 import tech.qiantong.qknow.hermes.cognitive.supernet.HypersphericalSupernetRouter;
 import tech.qiantong.qknow.hermes.cognitive.treesearch.CausalFailureReflector;
 import tech.qiantong.qknow.hermes.cognitive.treesearch.CausalReflexiveTreeSearchGovernor;
+import tech.qiantong.qknow.hermes.cognitive.treesearch.HardDefectGatedRefinementPolicy;
 import tech.qiantong.qknow.hermes.cognitive.treesearch.MonotonicBranchAcceptanceArbiter;
 import tech.qiantong.qknow.hermes.cognitive.treesearch.NeuroSymbolicBranchEvaluator;
+import tech.qiantong.qknow.hermes.cognitive.verification.DirectedHopClosureGovernor;
+import tech.qiantong.qknow.hermes.cognitive.verification.EvidenceSlotClosureEngine;
+import tech.qiantong.qknow.hermes.cognitive.verification.EvidenceSlotGraphCompiler;
 import tech.qiantong.qknow.hermes.cognitive.verification.PremiseGroundingAuditor;
 import tech.qiantong.qknow.hermes.cognitive.verification.QuestionRequirementSpecCompiler;
 import tech.qiantong.qknow.hermes.cognitive.verification.ReasoningChainConsistencyAuditor;
@@ -53,7 +73,14 @@ import tech.qiantong.qknow.hermes.memory.bitemporal.causal.EpisodicDatasetViewMa
 import tech.qiantong.qknow.hermes.memory.bitemporal.causal.EpisodicRelationalStateExtractor;
 import tech.qiantong.qknow.hermes.memory.bitemporal.causal.EpisodicViewCompletenessAuditor;
 import tech.qiantong.qknow.hermes.memory.bitemporal.causal.TemporalAnchorQueryParser;
+import tech.qiantong.qknow.hermes.memory.bitemporal.differential.CounterfactualEntityDisambiguator;
+import tech.qiantong.qknow.hermes.memory.bitemporal.differential.DeAliasedTemporalAnchorResolver;
+import tech.qiantong.qknow.hermes.memory.bitemporal.differential.NeuroSymbolicStateDiffEngine;
+import tech.qiantong.qknow.hermes.memory.bitemporal.differential.PredicateScopedTemporalBinder;
+import tech.qiantong.qknow.hermes.memory.bitemporal.differential.SpeakerProvenanceCalendarEngine;
+import tech.qiantong.qknow.hermes.memory.bitemporal.differential.TemporalOrdinalEventGraphEngine;
 import tech.qiantong.qknow.hermes.memory.hybrid.Bm25HypersphericalHybridIndex;
+import tech.qiantong.qknow.hermes.memory.multihop.HypersphericalMultiHopPprWavefrontEngine;
 import tech.qiantong.qknow.hermes.prefix.PrefixCacheStabilityAuditor;
 import tech.qiantong.qknow.hermes.tool.discovery.ToolDiscoveryService;
 import tech.qiantong.qknow.hermes.tool.formal.DbmLtlFormalMicroSolver;
@@ -220,7 +247,26 @@ public class HermesConfiguration {
             ObjectProvider<SleepTimeEvolutionCoordinator> sleepEvolutionProvider,
             ObjectProvider<IncrementalDeltaObservationDeduplicator> deltaDedupProvider,
             ObjectProvider<BatchParallelReadCoordinator> batchParallelReadProvider,
-            ObjectProvider<Bm25HypersphericalHybridIndex> hybridIndexProvider
+            ObjectProvider<Bm25HypersphericalHybridIndex> hybridIndexProvider,
+            ObjectProvider<MonotonicDualSystemGate> dualSystemGateProvider,
+            ObjectProvider<HypersphericalInfoBottleneckDistiller> obsDistillerProvider,
+            ObjectProvider<EvidenceSlotGraphCompiler> slotCompilerProvider,
+            ObjectProvider<EvidenceSlotClosureEngine> slotClosureProvider,
+            ObjectProvider<HypersphericalMultiHopPprWavefrontEngine> multiHopWavefrontProvider,
+            ObjectProvider<FormalAnswerProjectionEngine> answerProjectionProvider,
+            ObjectProvider<NeuroSymbolicStateDiffEngine> stateDiffProvider,
+            ObjectProvider<DeAliasedTemporalAnchorResolver> deAliasedTemporalProvider,
+            ObjectProvider<CounterfactualEntityDisambiguator> entityDisambiguatorProvider,
+            ObjectProvider<ManifoldConditionedWorkspaceCompiler> workspaceCompilerProvider,
+            ObjectProvider<SafeMonotonicCompositionArbiter> compositionArbiterProvider,
+            ObjectProvider<CounterfactualDualHypothesisAdjudicator> dualHypothesisAdjudicatorProvider,
+            ObjectProvider<BlockAlignedUnifiedPrefixFuser> unifiedPrefixFuserProvider,
+            ObjectProvider<ReversibleSymbolicEntitySubstitutor> symbolicSubstitutorProvider,
+            ObjectProvider<SpeakerProvenanceCalendarEngine> speakerCalendarEngineProvider,
+            ObjectProvider<UnifiedFourPillarControlPlane> unifiedFourPillarControlPlaneProvider,
+            ObjectProvider<HardDefectGatedRefinementPolicy> hardDefectPolicyProvider,
+            ObjectProvider<OneShotClosedWorldRecoveryCoordinator> oneShotClosedWorldProvider,
+            ObjectProvider<LatticeGatedSpeculativePrefetcher> speculativePrefetcherProvider
     ) {
         PhdStudioObservabilityController controller = new PhdStudioObservabilityController(
                 stepJournal, frontierTxManager, hippoEngine, hoareGateway,
@@ -250,6 +296,44 @@ public class HermesConfiguration {
                 batchParallelReadProvider != null ? batchParallelReadProvider.getIfAvailable() : null);
         controller.setBm25HypersphericalHybridIndex(
                 hybridIndexProvider != null ? hybridIndexProvider.getIfAvailable() : null);
+        controller.setMonotonicDualSystemGate(
+                dualSystemGateProvider != null ? dualSystemGateProvider.getIfAvailable() : null);
+        controller.setHypersphericalInfoBottleneckDistiller(
+                obsDistillerProvider != null ? obsDistillerProvider.getIfAvailable() : null);
+        controller.setEvidenceSlotGraphCompiler(
+                slotCompilerProvider != null ? slotCompilerProvider.getIfAvailable() : null);
+        controller.setEvidenceSlotClosureEngine(
+                slotClosureProvider != null ? slotClosureProvider.getIfAvailable() : null);
+        controller.setHypersphericalMultiHopPprWavefrontEngine(
+                multiHopWavefrontProvider != null ? multiHopWavefrontProvider.getIfAvailable() : null);
+        controller.setFormalAnswerProjectionEngine(
+                answerProjectionProvider != null ? answerProjectionProvider.getIfAvailable() : null);
+        controller.setNeuroSymbolicStateDiffEngine(
+                stateDiffProvider != null ? stateDiffProvider.getIfAvailable() : null);
+        controller.setDeAliasedTemporalAnchorResolver(
+                deAliasedTemporalProvider != null ? deAliasedTemporalProvider.getIfAvailable() : null);
+        controller.setCounterfactualEntityDisambiguator(
+                entityDisambiguatorProvider != null ? entityDisambiguatorProvider.getIfAvailable() : null);
+        controller.setManifoldConditionedWorkspaceCompiler(
+                workspaceCompilerProvider != null ? workspaceCompilerProvider.getIfAvailable() : null);
+        controller.setSafeMonotonicCompositionArbiter(
+                compositionArbiterProvider != null ? compositionArbiterProvider.getIfAvailable() : null);
+        controller.setCounterfactualDualHypothesisAdjudicator(
+                dualHypothesisAdjudicatorProvider != null ? dualHypothesisAdjudicatorProvider.getIfAvailable() : null);
+        controller.setBlockAlignedUnifiedPrefixFuser(
+                unifiedPrefixFuserProvider != null ? unifiedPrefixFuserProvider.getIfAvailable() : null);
+        controller.setReversibleSymbolicEntitySubstitutor(
+                symbolicSubstitutorProvider != null ? symbolicSubstitutorProvider.getIfAvailable() : null);
+        controller.setSpeakerProvenanceCalendarEngine(
+                speakerCalendarEngineProvider != null ? speakerCalendarEngineProvider.getIfAvailable() : null);
+        controller.setUnifiedFourPillarControlPlane(
+                unifiedFourPillarControlPlaneProvider != null ? unifiedFourPillarControlPlaneProvider.getIfAvailable() : null);
+        controller.setHardDefectGatedRefinementPolicy(
+                hardDefectPolicyProvider != null ? hardDefectPolicyProvider.getIfAvailable() : null);
+        controller.setOneShotClosedWorldRecoveryCoordinator(
+                oneShotClosedWorldProvider != null ? oneShotClosedWorldProvider.getIfAvailable() : null);
+        controller.setLatticeGatedSpeculativePrefetcher(
+                speculativePrefetcherProvider != null ? speculativePrefetcherProvider.getIfAvailable() : null);
         return controller;
     }
 
@@ -568,5 +652,221 @@ public class HermesConfiguration {
     @ConditionalOnMissingBean
     public Bm25HypersphericalHybridIndex bm25HypersphericalHybridIndex() {
         return new Bm25HypersphericalHybridIndex();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MonotonicDualSystemGate monotonicDualSystemGate() {
+        return new MonotonicDualSystemGate();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public HypersphericalInfoBottleneckDistiller hypersphericalInfoBottleneckDistiller(
+            UnitSphereEmbeddingResolver embeddingResolver
+    ) {
+        return new HypersphericalInfoBottleneckDistiller(embeddingResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public EvidenceSlotGraphCompiler evidenceSlotGraphCompiler() {
+        return new EvidenceSlotGraphCompiler();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public EvidenceSlotClosureEngine evidenceSlotClosureEngine() {
+        return new EvidenceSlotClosureEngine();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public HypersphericalMultiHopPprWavefrontEngine hypersphericalMultiHopPprWavefrontEngine(
+            BridgeContractGate bridgeContractGate,
+            UnitSphereEmbeddingResolver embeddingResolver
+    ) {
+        return new HypersphericalMultiHopPprWavefrontEngine(bridgeContractGate, embeddingResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public FormalAnswerProjectionEngine formalAnswerProjectionEngine(
+            UnitSphereEmbeddingResolver embeddingResolver
+    ) {
+        return new FormalAnswerProjectionEngine(embeddingResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public NeuroSymbolicStateDiffEngine neuroSymbolicStateDiffEngine() {
+        return new NeuroSymbolicStateDiffEngine();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DeAliasedTemporalAnchorResolver deAliasedTemporalAnchorResolver() {
+        return new DeAliasedTemporalAnchorResolver();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public CounterfactualEntityDisambiguator counterfactualEntityDisambiguator() {
+        return new CounterfactualEntityDisambiguator();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ManifoldConditionedWorkspaceCompiler manifoldConditionedWorkspaceCompiler(
+            UnitSphereEmbeddingResolver embeddingResolver
+    ) {
+        return new ManifoldConditionedWorkspaceCompiler(embeddingResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public SafeMonotonicCompositionArbiter safeMonotonicCompositionArbiter() {
+        return new SafeMonotonicCompositionArbiter();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public CounterfactualDualHypothesisAdjudicator counterfactualDualHypothesisAdjudicator(
+            UnitSphereEmbeddingResolver embeddingResolver
+    ) {
+        return new CounterfactualDualHypothesisAdjudicator(embeddingResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public BlockAlignedUnifiedPrefixFuser blockAlignedUnifiedPrefixFuser() {
+        return new BlockAlignedUnifiedPrefixFuser();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ReversibleSymbolicEntitySubstitutor reversibleSymbolicEntitySubstitutor() {
+        return new ReversibleSymbolicEntitySubstitutor();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public SpeakerProvenanceCalendarEngine speakerProvenanceCalendarEngine(
+            DeAliasedTemporalAnchorResolver deAliasedTemporalAnchorResolver
+    ) {
+        return new SpeakerProvenanceCalendarEngine(deAliasedTemporalAnchorResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PrefixInvariantBudgetCoordinator prefixInvariantBudgetCoordinator() {
+        return new PrefixInvariantBudgetCoordinator();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public BidirectionalLosslessProjector bidirectionalLosslessProjector(
+            UnitSphereEmbeddingResolver embeddingResolver
+    ) {
+        return new BidirectionalLosslessProjector(embeddingResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public OrthogonalGuardrailVerificationArbiter orthogonalGuardrailVerificationArbiter() {
+        return new OrthogonalGuardrailVerificationArbiter();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ExogenousPremiseAndBimodalContractEngine exogenousPremiseAndBimodalContractEngine() {
+        return new ExogenousPremiseAndBimodalContractEngine();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PredicateScopedTemporalBinder predicateScopedTemporalBinder(
+            UnitSphereEmbeddingResolver embeddingResolver
+    ) {
+        return new PredicateScopedTemporalBinder(embeddingResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DirectedHopClosureGovernor directedHopClosureGovernor() {
+        return new DirectedHopClosureGovernor();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public QuestionConditionedProjectionGuard questionConditionedProjectionGuard(
+            UnitSphereEmbeddingResolver embeddingResolver
+    ) {
+        return new QuestionConditionedProjectionGuard(embeddingResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ClosedWorldEntityAdjudicator closedWorldEntityAdjudicator(
+            UnitSphereEmbeddingResolver embeddingResolver
+    ) {
+        return new ClosedWorldEntityAdjudicator(embeddingResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public TemporalOrdinalEventGraphEngine temporalOrdinalEventGraphEngine(
+            UnitSphereEmbeddingResolver embeddingResolver
+    ) {
+        return new TemporalOrdinalEventGraphEngine(embeddingResolver);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public HardDefectGatedRefinementPolicy hardDefectGatedRefinementPolicy() {
+        return new HardDefectGatedRefinementPolicy();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public OneShotClosedWorldRecoveryCoordinator oneShotClosedWorldRecoveryCoordinator(
+            DirectedHopClosureGovernor directedHopClosureGovernor,
+            ClosedWorldEntityAdjudicator closedWorldEntityAdjudicator
+    ) {
+        return new OneShotClosedWorldRecoveryCoordinator(directedHopClosureGovernor, closedWorldEntityAdjudicator);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public UnifiedFourPillarControlPlane unifiedFourPillarControlPlane(
+            PrefixInvariantBudgetCoordinator prefixInvariantBudgetCoordinator,
+            StepComputePolicy stepComputePolicy,
+            LatticeGatedSpeculativePrefetcher latticeGatedSpeculativePrefetcher,
+            BatchParallelReadCoordinator batchParallelReadCoordinator,
+            TemporalOrdinalEventGraphEngine temporalOrdinalEventGraphEngine,
+            HypersphericalMultiHopPprWavefrontEngine hypersphericalMultiHopPprWavefrontEngine,
+            VerifiedCodeActSandboxRuntime verifiedCodeActSandboxRuntime,
+            HardDefectGatedRefinementPolicy hardDefectGatedRefinementPolicy,
+            OneShotClosedWorldRecoveryCoordinator oneShotClosedWorldRecoveryCoordinator,
+            BidirectionalLosslessProjector bidirectionalLosslessProjector,
+            QuestionConditionedProjectionGuard questionConditionedProjectionGuard,
+            OrthogonalGuardrailVerificationArbiter orthogonalGuardrailVerificationArbiter,
+            SafeMonotonicCompositionArbiter safeMonotonicCompositionArbiter
+    ) {
+        return new UnifiedFourPillarControlPlane(
+                prefixInvariantBudgetCoordinator,
+                stepComputePolicy,
+                latticeGatedSpeculativePrefetcher,
+                batchParallelReadCoordinator,
+                temporalOrdinalEventGraphEngine,
+                hypersphericalMultiHopPprWavefrontEngine,
+                verifiedCodeActSandboxRuntime,
+                hardDefectGatedRefinementPolicy,
+                oneShotClosedWorldRecoveryCoordinator,
+                bidirectionalLosslessProjector,
+                questionConditionedProjectionGuard,
+                orthogonalGuardrailVerificationArbiter,
+                safeMonotonicCompositionArbiter
+        );
     }
 }

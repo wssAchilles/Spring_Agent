@@ -11,14 +11,28 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import tech.qiantong.qknow.common.core.domain.CommonResult;
+import tech.qiantong.qknow.hermes.cognitive.adjudication.CounterfactualDualHypothesisAdjudicator;
+import tech.qiantong.qknow.hermes.cognitive.adjudication.OneShotClosedWorldRecoveryCoordinator;
+import tech.qiantong.qknow.hermes.cognitive.adjudication.ReversibleSymbolicEntitySubstitutor;
+import tech.qiantong.qknow.hermes.cognitive.composition.BlockAlignedUnifiedPrefixFuser;
+import tech.qiantong.qknow.hermes.cognitive.composition.ManifoldConditionedWorkspaceCompiler;
+import tech.qiantong.qknow.hermes.cognitive.composition.SafeMonotonicCompositionArbiter;
+import tech.qiantong.qknow.hermes.cognitive.composition.UnifiedFourPillarControlPlane;
+import tech.qiantong.qknow.hermes.cognitive.context.HypersphericalInfoBottleneckDistiller;
 import tech.qiantong.qknow.hermes.cognitive.context.IncrementalDeltaObservationDeduplicator;
+import tech.qiantong.qknow.hermes.cognitive.control.MonotonicDualSystemGate;
 import tech.qiantong.qknow.hermes.cognitive.control.StepComputePolicy;
 import tech.qiantong.qknow.hermes.cognitive.evolution.ProgrammaticSkillSynthesizer;
 import tech.qiantong.qknow.hermes.cognitive.evolution.SleepTimeEvolutionCoordinator;
+import tech.qiantong.qknow.hermes.cognitive.projection.FormalAnswerProjectionEngine;
+import tech.qiantong.qknow.hermes.cognitive.speculative.LatticeGatedSpeculativePrefetcher;
 import tech.qiantong.qknow.hermes.cognitive.supernet.HypersphericalSupernetRouter;
 import tech.qiantong.qknow.hermes.cognitive.tool.BatchParallelReadCoordinator;
 import tech.qiantong.qknow.hermes.cognitive.treesearch.CausalReflexiveTreeSearchGovernor;
+import tech.qiantong.qknow.hermes.cognitive.treesearch.HardDefectGatedRefinementPolicy;
 import tech.qiantong.qknow.hermes.cognitive.treesearch.MonotonicBranchAcceptanceArbiter;
+import tech.qiantong.qknow.hermes.cognitive.verification.EvidenceSlotClosureEngine;
+import tech.qiantong.qknow.hermes.cognitive.verification.EvidenceSlotGraphCompiler;
 import tech.qiantong.qknow.hermes.cognitive.verification.PremiseGroundingAuditor;
 import tech.qiantong.qknow.hermes.cognitive.verification.ReasoningChainConsistencyAuditor;
 import tech.qiantong.qknow.hermes.flow.stategraph.engine.DurableStateGraphEngine;
@@ -29,7 +43,12 @@ import tech.qiantong.qknow.hermes.memory.bitemporal.NativeHippocampalSimdBridge;
 import tech.qiantong.qknow.hermes.memory.bitemporal.causal.ActiveSlotLedgerIndex;
 import tech.qiantong.qknow.hermes.memory.bitemporal.causal.BiTemporalCausalEvolutionRetriever;
 import tech.qiantong.qknow.hermes.memory.bitemporal.causal.EpisodicViewCompletenessAuditor;
+import tech.qiantong.qknow.hermes.memory.bitemporal.differential.CounterfactualEntityDisambiguator;
+import tech.qiantong.qknow.hermes.memory.bitemporal.differential.DeAliasedTemporalAnchorResolver;
+import tech.qiantong.qknow.hermes.memory.bitemporal.differential.NeuroSymbolicStateDiffEngine;
+import tech.qiantong.qknow.hermes.memory.bitemporal.differential.SpeakerProvenanceCalendarEngine;
 import tech.qiantong.qknow.hermes.memory.hybrid.Bm25HypersphericalHybridIndex;
+import tech.qiantong.qknow.hermes.memory.multihop.HypersphericalMultiHopPprWavefrontEngine;
 import tech.qiantong.qknow.hermes.prefix.PrefixCacheStabilityAuditor;
 import tech.qiantong.qknow.hermes.tool.codeact.VerifiedCodeActSandboxRuntime;
 import tech.qiantong.qknow.hermes.tool.hoare.HoareToolContractGateway;
@@ -95,6 +114,25 @@ public class PhdStudioObservabilityController {
     private IncrementalDeltaObservationDeduplicator incrementalDeltaObservationDeduplicator;
     private BatchParallelReadCoordinator batchParallelReadCoordinator;
     private Bm25HypersphericalHybridIndex bm25HypersphericalHybridIndex;
+    private MonotonicDualSystemGate monotonicDualSystemGate;
+    private HypersphericalInfoBottleneckDistiller hypersphericalInfoBottleneckDistiller;
+    private EvidenceSlotGraphCompiler evidenceSlotGraphCompiler;
+    private EvidenceSlotClosureEngine evidenceSlotClosureEngine;
+    private HypersphericalMultiHopPprWavefrontEngine multiHopWavefrontEngine;
+    private FormalAnswerProjectionEngine formalAnswerProjectionEngine;
+    private NeuroSymbolicStateDiffEngine stateDiffEngine;
+    private DeAliasedTemporalAnchorResolver deAliasedTemporalAnchorResolver;
+    private CounterfactualEntityDisambiguator counterfactualEntityDisambiguator;
+    private ManifoldConditionedWorkspaceCompiler manifoldConditionedWorkspaceCompiler;
+    private SafeMonotonicCompositionArbiter safeMonotonicCompositionArbiter;
+    private CounterfactualDualHypothesisAdjudicator counterfactualDualHypothesisAdjudicator;
+    private BlockAlignedUnifiedPrefixFuser blockAlignedUnifiedPrefixFuser;
+    private ReversibleSymbolicEntitySubstitutor reversibleSymbolicEntitySubstitutor;
+    private SpeakerProvenanceCalendarEngine speakerProvenanceCalendarEngine;
+    private UnifiedFourPillarControlPlane unifiedFourPillarControlPlane;
+    private HardDefectGatedRefinementPolicy hardDefectGatedRefinementPolicy;
+    private OneShotClosedWorldRecoveryCoordinator oneShotClosedWorldRecoveryCoordinator;
+    private LatticeGatedSpeculativePrefetcher latticeGatedSpeculativePrefetcher;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
 
     @Value("${hermes.http.base-url:}")
@@ -226,6 +264,101 @@ public class PhdStudioObservabilityController {
     @Autowired(required = false)
     public void setBm25HypersphericalHybridIndex(Bm25HypersphericalHybridIndex bm25HypersphericalHybridIndex) {
         this.bm25HypersphericalHybridIndex = bm25HypersphericalHybridIndex;
+    }
+
+    @Autowired(required = false)
+    public void setMonotonicDualSystemGate(MonotonicDualSystemGate monotonicDualSystemGate) {
+        this.monotonicDualSystemGate = monotonicDualSystemGate;
+    }
+
+    @Autowired(required = false)
+    public void setHypersphericalInfoBottleneckDistiller(HypersphericalInfoBottleneckDistiller hypersphericalInfoBottleneckDistiller) {
+        this.hypersphericalInfoBottleneckDistiller = hypersphericalInfoBottleneckDistiller;
+    }
+
+    @Autowired(required = false)
+    public void setEvidenceSlotGraphCompiler(EvidenceSlotGraphCompiler evidenceSlotGraphCompiler) {
+        this.evidenceSlotGraphCompiler = evidenceSlotGraphCompiler;
+    }
+
+    @Autowired(required = false)
+    public void setEvidenceSlotClosureEngine(EvidenceSlotClosureEngine evidenceSlotClosureEngine) {
+        this.evidenceSlotClosureEngine = evidenceSlotClosureEngine;
+    }
+
+    @Autowired(required = false)
+    public void setHypersphericalMultiHopPprWavefrontEngine(HypersphericalMultiHopPprWavefrontEngine multiHopWavefrontEngine) {
+        this.multiHopWavefrontEngine = multiHopWavefrontEngine;
+    }
+
+    @Autowired(required = false)
+    public void setFormalAnswerProjectionEngine(FormalAnswerProjectionEngine formalAnswerProjectionEngine) {
+        this.formalAnswerProjectionEngine = formalAnswerProjectionEngine;
+    }
+
+    @Autowired(required = false)
+    public void setNeuroSymbolicStateDiffEngine(NeuroSymbolicStateDiffEngine stateDiffEngine) {
+        this.stateDiffEngine = stateDiffEngine;
+    }
+
+    @Autowired(required = false)
+    public void setDeAliasedTemporalAnchorResolver(DeAliasedTemporalAnchorResolver deAliasedTemporalAnchorResolver) {
+        this.deAliasedTemporalAnchorResolver = deAliasedTemporalAnchorResolver;
+    }
+
+    @Autowired(required = false)
+    public void setCounterfactualEntityDisambiguator(CounterfactualEntityDisambiguator counterfactualEntityDisambiguator) {
+        this.counterfactualEntityDisambiguator = counterfactualEntityDisambiguator;
+    }
+
+    @Autowired(required = false)
+    public void setManifoldConditionedWorkspaceCompiler(ManifoldConditionedWorkspaceCompiler manifoldConditionedWorkspaceCompiler) {
+        this.manifoldConditionedWorkspaceCompiler = manifoldConditionedWorkspaceCompiler;
+    }
+
+    @Autowired(required = false)
+    public void setSafeMonotonicCompositionArbiter(SafeMonotonicCompositionArbiter safeMonotonicCompositionArbiter) {
+        this.safeMonotonicCompositionArbiter = safeMonotonicCompositionArbiter;
+    }
+
+    @Autowired(required = false)
+    public void setCounterfactualDualHypothesisAdjudicator(CounterfactualDualHypothesisAdjudicator counterfactualDualHypothesisAdjudicator) {
+        this.counterfactualDualHypothesisAdjudicator = counterfactualDualHypothesisAdjudicator;
+    }
+
+    @Autowired(required = false)
+    public void setBlockAlignedUnifiedPrefixFuser(BlockAlignedUnifiedPrefixFuser blockAlignedUnifiedPrefixFuser) {
+        this.blockAlignedUnifiedPrefixFuser = blockAlignedUnifiedPrefixFuser;
+    }
+
+    @Autowired(required = false)
+    public void setReversibleSymbolicEntitySubstitutor(ReversibleSymbolicEntitySubstitutor reversibleSymbolicEntitySubstitutor) {
+        this.reversibleSymbolicEntitySubstitutor = reversibleSymbolicEntitySubstitutor;
+    }
+
+    @Autowired(required = false)
+    public void setSpeakerProvenanceCalendarEngine(SpeakerProvenanceCalendarEngine speakerProvenanceCalendarEngine) {
+        this.speakerProvenanceCalendarEngine = speakerProvenanceCalendarEngine;
+    }
+
+    @Autowired(required = false)
+    public void setUnifiedFourPillarControlPlane(UnifiedFourPillarControlPlane unifiedFourPillarControlPlane) {
+        this.unifiedFourPillarControlPlane = unifiedFourPillarControlPlane;
+    }
+
+    @Autowired(required = false)
+    public void setHardDefectGatedRefinementPolicy(HardDefectGatedRefinementPolicy hardDefectGatedRefinementPolicy) {
+        this.hardDefectGatedRefinementPolicy = hardDefectGatedRefinementPolicy;
+    }
+
+    @Autowired(required = false)
+    public void setOneShotClosedWorldRecoveryCoordinator(OneShotClosedWorldRecoveryCoordinator oneShotClosedWorldRecoveryCoordinator) {
+        this.oneShotClosedWorldRecoveryCoordinator = oneShotClosedWorldRecoveryCoordinator;
+    }
+
+    @Autowired(required = false)
+    public void setLatticeGatedSpeculativePrefetcher(LatticeGatedSpeculativePrefetcher latticeGatedSpeculativePrefetcher) {
+        this.latticeGatedSpeculativePrefetcher = latticeGatedSpeculativePrefetcher;
     }
 
     /**
@@ -519,6 +652,194 @@ public class PhdStudioObservabilityController {
                 "profilesSupported", "G0..G22"
         ));
 
+        // Phase 12 (H-NSCDS v7) 四大专项遥测节点
+        payload.put("mDsgDualSystemGate", monotonicDualSystemGate != null
+                ? monotonicDualSystemGate.getTelemetryStats()
+                : Map.of(
+                        "totalDecisions", 0L,
+                        "totalS1NoneSteps", 0L,
+                        "totalS2ThinkSteps", 0L,
+                        "totalIrreversibleEscalations", 0L,
+                        "monotonicityViolations", 0L,
+                        "s1FastRatio", 0.0
+                ));
+        payload.put("hibOdObservationDistiller", hypersphericalInfoBottleneckDistiller != null
+                ? hypersphericalInfoBottleneckDistiller.getTelemetryStats()
+                : Map.of(
+                        "totalDistillations", 0L,
+                        "totalBypassed", 0L,
+                        "totalCharsSaved", 0L,
+                        "estimatedTokensSaved", 0L,
+                        "avgCompressionRatio", 1.0,
+                        "totalOnlineEmbedCalls", 0L,
+                        "prefixMutations", 0L
+                ));
+        Map<String, Object> escfTelemetry = new LinkedHashMap<>();
+        escfTelemetry.put("compiler", evidenceSlotGraphCompiler != null
+                ? evidenceSlotGraphCompiler.getTelemetryStats()
+                : Map.of(
+                        "totalCompiledGraphs", 0L,
+                        "multiHopGraphs", 0L,
+                        "tableAmbiguityGraphs", 0L,
+                        "enumerationGraphs", 0L
+                ));
+        escfTelemetry.put("closureEngine", evidenceSlotClosureEngine != null
+                ? evidenceSlotClosureEngine.getTelemetryStats()
+                : Map.of(
+                        "totalAudits", 0L,
+                        "totalObjectiveDefectsDetected", 0L,
+                        "entityTruncationDefects", 0L,
+                        "tableDenominatorDefects", 0L,
+                        "competingHypothesisDefects", 0L,
+                        "enumerationDefects", 0L,
+                        "bhattacharyyaTriggers", 0L,
+                        "bhattacharyyaDeltaStar", EvidenceSlotClosureEngine.DEFAULT_BHATTACHARYYA_DELTA_STAR
+                ));
+        payload.put("escfSlotClosureFalsification", Collections.unmodifiableMap(escfTelemetry));
+        payload.put("v7SynergyGovernance", Map.of(
+                "architectureVersion", "H-NSCDS v7 (Phase 12)",
+                "ablationDimensions", 31,
+                "profilesSupported", "G0..G26"
+        ));
+
+        // Phase 13 (H-NSCDS v8) 四大专项遥测节点
+        payload.put("hPmseMultiHopWavefront", multiHopWavefrontEngine != null
+                ? multiHopWavefrontEngine.getTelemetryStats()
+                : Map.of(
+                        "totalExpansions", 0L,
+                        "avgPprIterations", 0.0,
+                        "totalPassagesExpanded", 0L,
+                        "totalSpeculativeForks", 0L,
+                        "datedModeExpansions", 0L,
+                        "zone0Violations", 0L
+                ));
+        payload.put("fasapAnswerProjection", formalAnswerProjectionEngine != null
+                ? formalAnswerProjectionEngine.getTelemetryStats()
+                : Map.of(
+                        "totalAudits", 0L,
+                        "totalCollapseDetected", 0L,
+                        "totalDeterministicRepairs", 0L,
+                        "totalThinkEscalationsRequested", 0L
+                ));
+        Map<String, Object> nsDdvTelemetry = new LinkedHashMap<>();
+        nsDdvTelemetry.put("stateDiffEngine", stateDiffEngine != null
+                ? stateDiffEngine.getTelemetryStats()
+                : Map.of(
+                        "totalMaterializations", 0L,
+                        "totalStateDeltasEmitted", 0L,
+                        "totalTruncationTaintsFlagged", 0L
+                ));
+        nsDdvTelemetry.put("deAliasedTemporalResolver", deAliasedTemporalAnchorResolver != null
+                ? deAliasedTemporalAnchorResolver.getTelemetryStats()
+                : Map.of(
+                        "totalSessionsAnnotated", 0L,
+                        "totalPhrasesDeAliased", 0L,
+                        "totalDoubleOffsetsPrevented", 0L,
+                        "totalIdempotentSkips", 0L
+                ));
+        nsDdvTelemetry.put("entityDisambiguator", counterfactualEntityDisambiguator != null
+                ? counterfactualEntityDisambiguator.getTelemetryStats()
+                : Map.of(
+                        "totalDisambiguations", 0L,
+                        "totalDeterministicMerges", 0L,
+                        "totalAmbiguityForks", 0L
+                ));
+        payload.put("nsDdvDifferentialTemporal", Collections.unmodifiableMap(nsDdvTelemetry));
+        payload.put("v8SynergyGovernance", Map.of(
+                "architectureVersion", "H-NSCDS v8 (Phase 13)",
+                "ablationDimensions", 35,
+                "profilesSupported", "G0..G30"
+        ));
+        payload.put("mcwcWorkspaceCompiler", manifoldConditionedWorkspaceCompiler != null
+                ? manifoldConditionedWorkspaceCompiler.getTelemetryStats()
+                : Map.of(
+                        "totalCompilations", 0L,
+                        "clusterDistribution", Map.of(),
+                        "avgCompiledPromptChars", 0.0,
+                        "avgPromptCharsSavedVsV8", 0.0,
+                        "zone0ClusterPrefixViolations", 0L
+                ));
+        payload.put("smcaCompositionArbiter", safeMonotonicCompositionArbiter != null
+                ? safeMonotonicCompositionArbiter.getTelemetryStats()
+                : Map.of(
+                        "totalArbitrations", 0L,
+                        "acceptedInterventions", 0L,
+                        "revertedToV6AnchorCount", 0L,
+                        "effortFloorProtections", 0L,
+                        "lossyDistillBlocks", 0L,
+                        "harmfulProjectionBlocks", 0L,
+                        "lastCalibratedLambda", 1.0
+                ));
+        payload.put("cdhaDualHypothesis", counterfactualDualHypothesisAdjudicator != null
+                ? counterfactualDualHypothesisAdjudicator.getTelemetryStats()
+                : Map.of(
+                        "totalAudits", 0L,
+                        "tabularConflictsDetected", 0L,
+                        "priorHijacksIntercepted", 0L,
+                        "enumerationClosuresTriggered", 0L,
+                        "adjudicationOverridesAccepted", 0L
+                ));
+        payload.put("v9SynergyGovernance", Map.of(
+                "architectureVersion", "H-NSCDS v9 (Phase 14)",
+                "ablationDimensions", 39,
+                "profilesSupported", "G0..G34"
+        ));
+        payload.put("bupfUnifiedPrefix", blockAlignedUnifiedPrefixFuser != null
+                ? blockAlignedUnifiedPrefixFuser.getTelemetryStats()
+                : Map.of(
+                        "totalFusions", 0L,
+                        "alignedRootTokens", 0,
+                        "aligned64TokenBlocks", 0,
+                        "aligned128TokenBlocks", 0,
+                        "rootSha256", "",
+                        "rootAlignmentViolations", 0L,
+                        "tc0FloorInterceptions", 0L,
+                        "warmupBatchesPlanned", 0L
+                ));
+        payload.put("rsesCdhaSymbolicAdjudicator", reversibleSymbolicEntitySubstitutor != null
+                ? reversibleSymbolicEntitySubstitutor.getTelemetryStats()
+                : Map.of(
+                        "totalSessionsCreated", 0L,
+                        "totalEntitiesSubstituted", 0L,
+                        "roundTripInvariantViolations", 0L,
+                        "successfulDecoupledRestorations", 0L,
+                        "priorHijacksNeutralized", 0L
+                ));
+        payload.put("spDcaProvenanceCalendar", speakerProvenanceCalendarEngine != null
+                ? speakerProvenanceCalendarEngine.getTelemetryStats()
+                : Map.of(
+                        "totalSessionsParsed", 0L,
+                        "userTurnsAnchored", 0L,
+                        "assistantTurnsIsolated", 0L,
+                        "calendarExpressionsResolved", 0L,
+                        "speakerContinuationsInjected", 0L,
+                        "idempotentSkips", 0L
+                ));
+        payload.put("v10SynergyGovernance", Map.of(
+                "architectureVersion", "H-NSCDS v10 (Phase 15)",
+                "ablationDimensions", 43,
+                "profilesSupported", "G0..G38"
+        ));
+
+        // Phase 21 (H-NSCDS Unified / v16) 四大支柱统一提纯遥测节点
+        if (unifiedFourPillarControlPlane != null) {
+            payload.put("v16UnifiedFourPillars", unifiedFourPillarControlPlane.buildUnifiedTelemetryMap());
+        } else {
+            Map<String, Object> fallbackV16 = new LinkedHashMap<>();
+            fallbackV16.put("speculativePrefetchV2", latticeGatedSpeculativePrefetcher != null
+                    ? latticeGatedSpeculativePrefetcher.getTelemetryStats() : Map.of("totalCacheHits", 0L));
+            fallbackV16.put("hardDefectPreGate", hardDefectGatedRefinementPolicy != null
+                    ? hardDefectGatedRefinementPolicy.getTelemetryStats() : Map.of("totalBlockedSycophanticDrift", 0L));
+            fallbackV16.put("oneShotClosedWorld", oneShotClosedWorldRecoveryCoordinator != null
+                    ? oneShotClosedWorldRecoveryCoordinator.getTelemetryStats() : Map.of("totalLlmCalls", 0L));
+            payload.put("v16UnifiedFourPillars", Collections.unmodifiableMap(fallbackV16));
+        }
+        payload.put("v16SynergyGovernance", Map.of(
+                "architectureVersion", "H-NSCDS Unified / v16 (Phase 21)",
+                "ablationDimensions", 67,
+                "profilesSupported", "G0..G62"
+        ));
+
         payload.put("nativeFfmLoaded", NativeHippocampalSimdBridge.isNativeFfmLoaded());
         payload.put("embeddingManifold", "S^1023 (Qwen text-embedding-v4, L2=1.0)");
         payload.put("llmBaseline", "DeepSeek API (deepseek-flash, 64-token prefix invariant)");
@@ -574,7 +895,12 @@ public class PhdStudioObservabilityController {
                 "frsvSpecAudit", "stepHeterogeneousEffort", "typedSubgraphEngine",
                 "episodicRelationalView", "verifiableSkillEvolution",
                 "msShscrManifoldControl", "maBcbtTournament", "ccE2rAndPremiseGate", "pVpsSkillEvolution",
-                "edScrDampingControl", "idgCoObservationDedup", "bprLmHybridRetrieval", "v6SynergyGovernance"
+                "edScrDampingControl", "idgCoObservationDedup", "bprLmHybridRetrieval", "v6SynergyGovernance",
+                "mDsgDualSystemGate", "hibOdObservationDistiller", "escfSlotClosureFalsification", "v7SynergyGovernance",
+                "hPmseMultiHopWavefront", "fasapAnswerProjection", "nsDdvDifferentialTemporal", "v8SynergyGovernance",
+                "mcwcWorkspaceCompiler", "smcaCompositionArbiter", "cdhaDualHypothesis", "v9SynergyGovernance",
+                "bupfUnifiedPrefix", "rsesCdhaSymbolicAdjudicator", "spDcaProvenanceCalendar", "v10SynergyGovernance",
+                "v16UnifiedFourPillars", "v16SynergyGovernance"
         };
         for (String key : hermesPrimaryKeys) {
             JSONObject rSection = remote.getJSONObject(key);

@@ -405,6 +405,15 @@ public class AgentOrchestrator {
     private tech.qiantong.qknow.hermes.memory.hybrid.Bm25HypersphericalHybridIndex bm25HypersphericalHybridIndex;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private tech.qiantong.qknow.hermes.cognitive.treesearch.HardDefectGatedRefinementPolicy hardDefectGatedRefinementPolicy;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private tech.qiantong.qknow.hermes.cognitive.adjudication.OneShotClosedWorldRecoveryCoordinator oneShotClosedWorldRecoveryCoordinator;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private tech.qiantong.qknow.hermes.cognitive.composition.UnifiedFourPillarControlPlane unifiedFourPillarControlPlane;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private tech.qiantong.qknow.hermes.benchmark.ablation.HnscdsAblationConfig activeAblationConfig =
             tech.qiantong.qknow.hermes.benchmark.ablation.HnscdsAblationConfig.defaults();
 
@@ -606,6 +615,24 @@ public class AgentOrchestrator {
     public void setBm25HypersphericalHybridIndex(
             tech.qiantong.qknow.hermes.memory.hybrid.Bm25HypersphericalHybridIndex bm25HypersphericalHybridIndex) {
         this.bm25HypersphericalHybridIndex = bm25HypersphericalHybridIndex;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setHardDefectGatedRefinementPolicy(
+            tech.qiantong.qknow.hermes.cognitive.treesearch.HardDefectGatedRefinementPolicy hardDefectGatedRefinementPolicy) {
+        this.hardDefectGatedRefinementPolicy = hardDefectGatedRefinementPolicy;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setOneShotClosedWorldRecoveryCoordinator(
+            tech.qiantong.qknow.hermes.cognitive.adjudication.OneShotClosedWorldRecoveryCoordinator oneShotClosedWorldRecoveryCoordinator) {
+        this.oneShotClosedWorldRecoveryCoordinator = oneShotClosedWorldRecoveryCoordinator;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setUnifiedFourPillarControlPlane(
+            tech.qiantong.qknow.hermes.cognitive.composition.UnifiedFourPillarControlPlane unifiedFourPillarControlPlane) {
+        this.unifiedFourPillarControlPlane = unifiedFourPillarControlPlane;
     }
 
     /**
@@ -3191,12 +3218,18 @@ public class AgentOrchestrator {
         };
 
         String toolOutput = null;
-        // Phase 7 LG-STP：仅当工具属于 BUFFERABLE 且开启安全格投机预取时尝试消费虚拟线程预取槽位
+        // Phase 7 / Phase 21 LG-STP：仅当工具属于 BUFFERABLE 且开启安全格投机预取时尝试消费虚拟线程预取槽位
         if (latticeGatedSpeculativePrefetcher != null
                 && activeAblationConfig != null
                 && activeAblationConfig.latticeSpeculativePrefetchEnabled()
                 && tier == tech.qiantong.qknow.hermes.transaction.frontier.ToolSideEffectTier.BUFFERABLE) {
-            toolOutput = latticeGatedSpeculativePrefetcher.consumeIfReady(requestId, toolName, toolInput, tier, 120L);
+            if (activeAblationConfig.canonicalSpeculativeBatchPrefetchEnabled()) {
+                toolOutput = latticeGatedSpeculativePrefetcher.consumeCanonicalReadIfReady(
+                        requestId, toolName, toolInput, tier, 120L, null);
+            } else {
+                toolOutput = latticeGatedSpeculativePrefetcher.consumeIfReady(
+                        requestId, toolName, toolInput, tier, 120L);
+            }
         }
         if (toolOutput != null) {
             // 投机命中直接记录见证并返回，零重复调用成本
