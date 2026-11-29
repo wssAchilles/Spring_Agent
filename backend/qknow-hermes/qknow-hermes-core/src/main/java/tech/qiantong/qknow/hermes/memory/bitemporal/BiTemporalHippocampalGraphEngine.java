@@ -2,6 +2,8 @@ package tech.qiantong.qknow.hermes.memory.bitemporal;
 
 import tech.qiantong.qknow.hermes.memory.bitemporal.causal.PredicateCardinality;
 
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -36,6 +38,9 @@ public class BiTemporalHippocampalGraphEngine {
     private final Map<String, String> edgeCausalPredecessor = new HashMap<>();
     private final Map<String, List<String>> supersedesTargetByNewEdge = new HashMap<>();
     private final Map<String, List<String>> createdHistoryViewsByNewEdge = new HashMap<>();
+    // Phase 20 (TO-PCM) 序数偏序边作用域索引与精确历法日差映射（纯增量，不改 BiTemporalHyperEdge 签名）
+    private final Map<String, List<String>> ordinalEdgeIdsByScope = new HashMap<>();
+    private final Map<String, Long> ordinalEdgeExactDayDelta = new HashMap<>();
     // 三级冷备可逆环形归档区（严禁物理硬删除）
     private final Deque<BiTemporalHyperEdge> coldStandbyRing = new ArrayDeque<>(COLD_RING_CAPACITY);
 
@@ -340,6 +345,235 @@ public class BiTemporalHippocampalGraphEngine {
         return list == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(list));
     }
 
+    /**
+     * Phase 20 (TO-PCM) 纯增量写入原语：向双时态海马体图谱写入事件间序数偏序边（{@code PRECEDES / CONCURRENT_WITH / SUPERSEDES}）。
+     * <p>
+     * 严格复用 {@link #ingestCausalFactEdge} 与 signed {@link BiTemporalHyperEdge}，不破坏 13 字段签名与 JDBC 表结构；
+     * 其中 {@code PRECEDES/CONCURRENT_WITH} 采用 {@link PredicateCardinality#COUNTABLE_EVENT}，
+     * {@code SUPERSEDES} 采用 {@link PredicateCardinality#MULTI_VALUED} 以避免单值排他误截断同图其他序数边。
+     * </p>
+     */
+    public synchronized BiTemporalHyperEdge ingestOrdinalPartialOrderEdge(
+            String chainScopeId,
+            String sourceEventNodeId,
+            String targetEventNodeId,
+            TemporalPartialOrderRelation relation,
+            float[] unitEmbedding1024,
+            long validFromEpochMs,
+            long txNowEpochMs,
+            String sourceDocId,
+            String causalPredecessorEdgeId,
+            Long exactDayDelta
+    ) {
+        Objects.requireNonNull(sourceEventNodeId, "sourceEventNodeId 不能为空");
+        Objects.requireNonNull(targetEventNodeId, "targetEventNodeId 不能为空");
+        TemporalPartialOrderRelation safeRel = relation != null ? relation : TemporalPartialOrderRelation.PRECEDES;
+        String safeScope = (chainScopeId == null || chainScopeId.isBlank()) ? "__default_chain__" : chainScopeId;
+        PredicateCardinality cardinality = (safeRel == TemporalPartialOrderRelation.SUPERSEDES)
+                ? PredicateCardinality.MULTI_VALUED
+                : PredicateCardinality.COUNTABLE_EVENT;
+
+        BiTemporalHyperEdge edge = ingestCausalFactEdge(
+                sourceEventNodeId,
+                targetEventNodeId,
+                safeRel.canonicalPredicate(),
+                cardinality,
+                unitEmbedding1024,
+                validFromEpochMs,
+                txNowEpochMs,
+                sourceDocId,
+                causalPredecessorEdgeId
+        );
+        ordinalEdgeIdsByScope.computeIfAbsent(safeScope, k -> new ArrayList<>());
+        List<String> scopedList = ordinalEdgeIdsByScope.get(safeScope);
+        if (!scopedList.contains(edge.edgeId())) {
+            scopedList.add(edge.edgeId());
+        }
+        if (exactDayDelta != null) {
+            ordinalEdgeExactDayDelta.put(edge.edgeId(), exactDayDelta);
+        }
+        return edge;
+    }
+
+    /**
+     * Phase 20 (TO-PCM) 双时态截面物化算子（定理 20.3）：在指定 {@code (validAtEpochMs, txAtEpochMs)} 截面上
+     * 提取活跃序数边，执行确定性 Kahn 拓扑校验、并查集并行簇聚合与首末权威演化节点提取。
+     */
+    public synchronized OrdinalEventChainReceipt materializeOrdinalEventChain(
+            String chainScopeId,
+            List<String> candidateEventNodeIds,
+            Map<String, LocalDate> nodeAnchorDates,
+            long validAtEpochMs,
+            long txAtEpochMs
+    ) {
+        String safeScope = (chainScopeId == null || chainScopeId.isBlank()) ? "__default_chain__" : chainScopeId;
+        List<String> scopedEdgeIds = ordinalEdgeIdsByScope.getOrDefault(safeScope, List.of());
+        Map<String, LocalDate> anchorMap = nodeAnchorDates != null ? nodeAnchorDates : Map.of();
+
+        // 1. 按候选顺序收集去重事件节点集合
+        List<String> orderedCandidates = new ArrayList<>();
+        Map<String, Integer> candidateIndex = new LinkedHashMap<>();
+        if (candidateEventNodeIds != null) {
+            for (String nodeId : candidateEventNodeIds) {
+                if (nodeId != null && !nodeId.isBlank() && !candidateIndex.containsKey(nodeId)) {
+                    candidateIndex.put(nodeId, orderedCandidates.size());
+                    orderedCandidates.add(nodeId);
+                }
+            }
+        }
+
+        // 2. 在目标双时态二维截面上筛选活跃序数边，并补充端点到节点集
+        List<OrdinalEventChainReceipt.OrdinalPartialOrderEdge> activeOrdinalEdges = new ArrayList<>();
+        Set<String> seenEdgeKeys = new LinkedHashSet<>();
+        for (String edgeId : scopedEdgeIds) {
+            BiTemporalHyperEdge e = ledgerEdges.get(edgeId);
+            if (e == null || !e.isActiveAt(validAtEpochMs, txAtEpochMs)) {
+                continue;
+            }
+            TemporalPartialOrderRelation rel = switch (e.relationPredicate()) {
+                case "TEMPORAL_PRECEDES" -> TemporalPartialOrderRelation.PRECEDES;
+                case "TEMPORAL_CONCURRENT_WITH" -> TemporalPartialOrderRelation.CONCURRENT_WITH;
+                case "TEMPORAL_SUPERSEDES" -> TemporalPartialOrderRelation.SUPERSEDES;
+                default -> null;
+            };
+            if (rel == null) {
+                continue;
+            }
+            if (!candidateIndex.containsKey(e.sourceNodeId())) {
+                candidateIndex.put(e.sourceNodeId(), orderedCandidates.size());
+                orderedCandidates.add(e.sourceNodeId());
+            }
+            if (!candidateIndex.containsKey(e.targetNodeId())) {
+                candidateIndex.put(e.targetNodeId(), orderedCandidates.size());
+                orderedCandidates.add(e.targetNodeId());
+            }
+            String edgeKey = e.sourceNodeId() + "->" + e.targetNodeId() + ":" + rel.name();
+            if (!seenEdgeKeys.add(edgeKey)) {
+                continue;
+            }
+            Long dayDelta = ordinalEdgeExactDayDelta.get(edgeId);
+            activeOrdinalEdges.add(new OrdinalEventChainReceipt.OrdinalPartialOrderEdge(
+                    e.sourceNodeId(), e.targetNodeId(), rel, dayDelta, edgeId
+            ));
+        }
+
+        if (orderedCandidates.isEmpty()) {
+            return new OrdinalEventChainReceipt(
+                    safeScope, List.of(), "", "", activeOrdinalEdges, List.of(), true
+            );
+        }
+
+        // 3. 在 PRECEDES + SUPERSEDES 有向子图上运行确定性 Kahn 拓扑排序（0 环路校验）
+        Map<String, Set<String>> adj = new LinkedHashMap<>();
+        Map<String, Integer> inDegree = new LinkedHashMap<>();
+        Set<String> supersededOldNodes = new LinkedHashSet<>();
+        for (String id : orderedCandidates) {
+            adj.put(id, new LinkedHashSet<>());
+            inDegree.put(id, 0);
+        }
+        for (OrdinalEventChainReceipt.OrdinalPartialOrderEdge edge : activeOrdinalEdges) {
+            if (edge.relation() == TemporalPartialOrderRelation.PRECEDES
+                    || edge.relation() == TemporalPartialOrderRelation.SUPERSEDES) {
+                if (edge.relation() == TemporalPartialOrderRelation.SUPERSEDES) {
+                    supersededOldNodes.add(edge.fromNodeId());
+                }
+                if (!edge.fromNodeId().equals(edge.toNodeId())
+                        && adj.get(edge.fromNodeId()).add(edge.toNodeId())) {
+                    inDegree.merge(edge.toNodeId(), 1, Integer::sum);
+                }
+            }
+        }
+
+        Comparator<String> nodeTieBreaker = Comparator
+                .comparing((String id) -> anchorMap.getOrDefault(id, LocalDate.MAX))
+                .thenComparingInt(id -> candidateIndex.getOrDefault(id, Integer.MAX_VALUE));
+        PriorityQueue<String> queue = new PriorityQueue<>(nodeTieBreaker);
+        for (String id : orderedCandidates) {
+            if (inDegree.getOrDefault(id, 0) == 0) {
+                queue.add(id);
+            }
+        }
+
+        List<String> topoOrder = new ArrayList<>(orderedCandidates.size());
+        while (!queue.isEmpty()) {
+            String cur = queue.poll();
+            topoOrder.add(cur);
+            for (String nxt : adj.getOrDefault(cur, Set.of())) {
+                int nextIn = inDegree.get(nxt) - 1;
+                inDegree.put(nxt, nextIn);
+                if (nextIn == 0) {
+                    queue.add(nxt);
+                }
+            }
+        }
+        boolean acyclicVerified = (topoOrder.size() == orderedCandidates.size());
+        if (!acyclicVerified) {
+            // 仅在外部误注环时保底按日期与候选序降级排列，但如实返回 acyclicVerified = false
+            topoOrder = new ArrayList<>(orderedCandidates);
+            topoOrder.sort(nodeTieBreaker);
+        }
+
+        // 4. 在 CONCURRENT_WITH 边上执行并查集提取显式不可比并行簇
+        Map<String, String> parent = new LinkedHashMap<>();
+        for (String id : orderedCandidates) {
+            parent.put(id, id);
+        }
+        for (OrdinalEventChainReceipt.OrdinalPartialOrderEdge edge : activeOrdinalEdges) {
+            if (edge.relation() == TemporalPartialOrderRelation.CONCURRENT_WITH) {
+                String ra = findUnionRoot(parent, edge.fromNodeId());
+                String rb = findUnionRoot(parent, edge.toNodeId());
+                if (!ra.equals(rb)) {
+                    if (candidateIndex.getOrDefault(ra, 0) <= candidateIndex.getOrDefault(rb, 0)) {
+                        parent.put(rb, ra);
+                    } else {
+                        parent.put(ra, rb);
+                    }
+                }
+            }
+        }
+        Map<String, List<String>> clusterBuckets = new LinkedHashMap<>();
+        for (String id : topoOrder) {
+            String root = findUnionRoot(parent, id);
+            clusterBuckets.computeIfAbsent(root, k -> new ArrayList<>()).add(id);
+        }
+        List<List<String>> concurrentClusters = new ArrayList<>();
+        for (List<String> bucket : clusterBuckets.values()) {
+            if (bucket.size() >= 2) {
+                concurrentClusters.add(bucket);
+            }
+        }
+
+        String earliest = topoOrder.get(0);
+        String latestAuth = topoOrder.get(topoOrder.size() - 1);
+        for (int i = topoOrder.size() - 1; i >= 0; i--) {
+            String candidate = topoOrder.get(i);
+            if (!supersededOldNodes.contains(candidate)) {
+                latestAuth = candidate;
+                break;
+            }
+        }
+
+        return new OrdinalEventChainReceipt(
+                safeScope,
+                topoOrder,
+                earliest,
+                latestAuth,
+                activeOrdinalEdges,
+                concurrentClusters,
+                acyclicVerified
+        );
+    }
+
+    private static String findUnionRoot(Map<String, String> parent, String x) {
+        String cur = x;
+        while (!cur.equals(parent.get(cur))) {
+            String p = parent.get(cur);
+            parent.put(cur, parent.get(p));
+            cur = p;
+        }
+        return cur;
+    }
+
     private BiTemporalHyperEdge findInColdRingOrLedger(String edgeId) {
         for (BiTemporalHyperEdge e : coldStandbyRing) {
             if (edgeId.equals(e.edgeId())) {
@@ -484,6 +718,9 @@ public class BiTemporalHippocampalGraphEngine {
         List<String> errorWarnings = new ArrayList<>();
         for (BiTemporalHyperEdge e : ledgerEdges.values()) {
             if (!e.isActiveAt(validTimeEpochMs, txTimeEpochMs)) {
+                continue;
+            }
+            if (TemporalPartialOrderRelation.isTemporalMetaPredicate(e.relationPredicate())) {
                 continue;
             }
             Integer u = nodeToIdx.get(e.sourceNodeId());

@@ -29,6 +29,15 @@ public class EpisodicRelationalStateExtractor {
             "(?i)(weight|salary|budget|balance|price|rent|cost|spending|spent|score|followers|subscribers|ram|memory|storage|mileage|steps|calories|hours|weeks|days|months|issues|books|bikes|devices|items|balls|baseballs|体重|薪资|预算|余额|花费|支出|价格)\\s*(?:is|was|are|were|now|changed to|updated to|increased to|upgraded to|to|at|of|for|为|是|降至|涨至|调整为)?\\s*(?:\\$|USD|RMB|￥)?\\s*(\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(kg|lbs|dollars?|usd|rmb|yuan|元|公里|km|miles|gb|tb|mb|weeks?|days?|months?|hours?|%)?"
     );
 
+    /** 匹配自然语序 "数字 + [修饰词] + 计数量词": "250 Instagram followers" / "around 350 followers" */
+    private static final Pattern REVERSE_FUNCTIONAL_NUMERIC_PATTERN = Pattern.compile(
+            "(?i)\\b(\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s+(?:(?:instagram|twitter|youtube|tiktok|social\\s+media|active|total|monthly|weekly|daily|new)\\s+)?(followers|subscribers|books|bikes|devices|baseballs|miles|hours|kg|lbs)\\b"
+    );
+
+    private static final Pattern ROLE_PREFIX_DETECTOR = Pattern.compile("(?im)^\\s*(?:user|assistant)\\s*:");
+    private static final Pattern ASSISTANT_ROLE_LINE = Pattern.compile("^\\s*assistant\\s*:", Pattern.CASE_INSENSITIVE);
+    private static final Pattern USER_ROLE_LINE = Pattern.compile("^\\s*user\\s*:", Pattern.CASE_INSENSITIVE);
+
     /** 匹配通用消费/金额与商户实体（优先匹配显式 at/from/with 商户短语）: "spent $120 at Trader Joe's" / "paid $85 for groceries at Walmart" */
     private static final Pattern SPENDING_AT_ENTITY_PATTERN = Pattern.compile(
             "(?i)(?:i|we|user|he|she)?\\s*(?:spent|paid|ordered|charged|cost(?:\\s+me)?|bought)\\s*(?:(?:[^$.,;!?\\n]{1,36}?\\s+(?:for|at)\\s+)|(?:(?:about|around|approximately|nearly)\\s+))?(?:\\$|USD\\s*|RMB\\s*|￥)(\\d+(?:,\\d{3})*(?:\\.\\d+)?)(?:(?:(?:\\s+(?:for|on)\\s+[^.,;!?\\n]{1,36}?)?\\s+(?:at|from|with)\\s+((?-i:[A-Z0-9])[A-Za-z0-9'&.\\-]*(?:\\s+(?-i:[A-Z0-9])[A-Za-z0-9'&.\\-]*){0,4}))|(?:\\s+(?:for|on)\\s+[^.,;!?\\n]{1,36})?)"
@@ -77,11 +86,15 @@ public class EpisodicRelationalStateExtractor {
         }
         String safeScope = (scopeId == null || scopeId.isBlank()) ? "default-scope" : scopeId;
         String safeEntity = (defaultEntityKey == null || defaultEntityKey.isBlank()) ? "user" : defaultEntityKey;
+        String effectiveText = extractUserOnlyLines(turnText);
+        if (effectiveText.isBlank()) {
+            return List.of();
+        }
         List<StructuredEpisodicFact> out = new ArrayList<>();
         Set<String> seenSpans = new LinkedHashSet<>();
         List<int[]> consumedRanges = new ArrayList<>();
 
-        Matcher mSpend = SPENDING_AT_ENTITY_PATTERN.matcher(turnText);
+        Matcher mSpend = SPENDING_AT_ENTITY_PATTERN.matcher(effectiveText);
         while (mSpend.find() && out.size() < MAX_FACTS_PER_TURN) {
             String span = mSpend.group().trim();
             if (!seenSpans.add(span.toLowerCase(Locale.ROOT))) {
@@ -92,11 +105,11 @@ public class EpisodicRelationalStateExtractor {
             Double numVal = tryParseDouble(numStr);
             String merchantRaw = mSpend.group(2);
             if (merchantRaw == null || merchantRaw.isBlank()) {
-                int[] backMatch = findPrecedingMerchantWindow(turnText, mSpend.start());
+                int[] backMatch = findPrecedingMerchantWindow(effectiveText, mSpend.start());
                 if (backMatch != null) {
-                    merchantRaw = turnText.substring(backMatch[0], backMatch[1]);
+                    merchantRaw = effectiveText.substring(backMatch[0], backMatch[1]);
                     int expandedStart = Math.max(0, backMatch[2]);
-                    span = turnText.substring(expandedStart, mSpend.end()).trim();
+                    span = effectiveText.substring(expandedStart, mSpend.end()).trim();
                 }
             }
             String targetEntity = (merchantRaw != null && !merchantRaw.isBlank())
@@ -110,11 +123,11 @@ public class EpisodicRelationalStateExtractor {
                     rawVal, numVal, "USD",
                     turnEpochMs, null, turnEpochMs, null,
                     sessionId, PredicateCardinality.COUNTABLE_EVENT, "ACTIVE",
-                    span, turnText, vec
+                    span, effectiveText, vec
             ));
         }
 
-        Matcher mFunc = FUNCTIONAL_NUMERIC_PATTERN.matcher(turnText);
+        Matcher mFunc = FUNCTIONAL_NUMERIC_PATTERN.matcher(effectiveText);
         while (mFunc.find() && out.size() < MAX_FACTS_PER_TURN) {
             if (isCoveredByRanges(mFunc.start(), mFunc.end(), consumedRanges)) {
                 continue;
@@ -123,6 +136,7 @@ public class EpisodicRelationalStateExtractor {
             if (!seenSpans.add(span.toLowerCase(Locale.ROOT))) {
                 continue;
             }
+            consumedRanges.add(new int[]{mFunc.start(), mFunc.end()});
             String attr = normalizeAttrKey(mFunc.group(1));
             String numStr = mFunc.group(2).replace(",", "");
             String unit = mFunc.group(3) != null ? mFunc.group(3).trim() : "";
@@ -135,11 +149,39 @@ public class EpisodicRelationalStateExtractor {
                     rawVal, numVal, unit,
                     turnEpochMs, null, turnEpochMs, null,
                     sessionId, PredicateCardinality.FUNCTIONAL, "ACTIVE",
-                    span, turnText, vec
+                    span, effectiveText, vec
             ));
         }
 
-        Matcher mEvt = COUNTABLE_EVENT_PATTERN.matcher(turnText);
+        Matcher mRev = REVERSE_FUNCTIONAL_NUMERIC_PATTERN.matcher(effectiveText);
+        while (mRev.find() && out.size() < MAX_FACTS_PER_TURN) {
+            // 排除如 "10,000+ followers" 等门槛泛指描述
+            if (mRev.end(1) < effectiveText.length() && effectiveText.charAt(mRev.end(1)) == '+') {
+                continue;
+            }
+            if (isCoveredByRanges(mRev.start(), mRev.end(), consumedRanges)) {
+                continue;
+            }
+            String span = mRev.group().trim();
+            if (!seenSpans.add(span.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            consumedRanges.add(new int[]{mRev.start(), mRev.end()});
+            String numStr = mRev.group(1).replace(",", "");
+            String attr = normalizeAttrKey(mRev.group(2));
+            Double numVal = tryParseDouble(numStr);
+            float[] vec = embeddingResolver.resolveUnit1024(safeEntity + " " + attr + " " + numStr);
+            out.add(new StructuredEpisodicFact(
+                    "ef_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12),
+                    safeScope, safeEntity, "USER_OR_ENTITY", attr,
+                    numStr, numVal, attr,
+                    turnEpochMs, null, turnEpochMs, null,
+                    sessionId, PredicateCardinality.FUNCTIONAL, "ACTIVE",
+                    span, effectiveText, vec
+            ));
+        }
+
+        Matcher mEvt = COUNTABLE_EVENT_PATTERN.matcher(effectiveText);
         while (mEvt.find() && out.size() < MAX_FACTS_PER_TURN) {
             String span = mEvt.group().trim();
             if (!seenSpans.add(span.toLowerCase(Locale.ROOT))) {
@@ -154,10 +196,38 @@ public class EpisodicRelationalStateExtractor {
                     obj, 1.0, "count",
                     turnEpochMs, null, turnEpochMs, null,
                     sessionId, PredicateCardinality.COUNTABLE_EVENT, "ACTIVE",
-                    span, turnText, vec
+                    span, effectiveText, vec
             ));
         }
         return List.copyOf(out);
+    }
+
+    /**
+     * 若长对话包含角色前缀标记，则仅抽取 {@code user:} 行内容，阻断 {@code assistant:} 科普泛指污染用户状态槽。
+     */
+    private static String extractUserOnlyLines(String turnText) {
+        if (turnText == null || !ROLE_PREFIX_DETECTOR.matcher(turnText).find()) {
+            return turnText != null ? turnText : "";
+        }
+        String[] lines = turnText.split("\\r?\\n", -1);
+        StringBuilder sb = new StringBuilder(turnText.length());
+        boolean inAssistant = false;
+        for (String line : lines) {
+            if (ASSISTANT_ROLE_LINE.matcher(line).find()) {
+                inAssistant = true;
+                continue;
+            }
+            if (USER_ROLE_LINE.matcher(line).find()) {
+                inAssistant = false;
+            }
+            if (!inAssistant) {
+                if (!sb.isEmpty()) {
+                    sb.append('\n');
+                }
+                sb.append(line);
+            }
+        }
+        return sb.toString();
     }
 
     /**

@@ -153,6 +153,13 @@ public class EpisodicDatasetViewMaterializer {
         return new CertifiedEpisodicViewReceipt(viewReceipt, cert, matched);
     }
 
+    /**
+     * Phase 13.3 (NS-DDV) 新增：只读暴露内部活跃与历史槽台账，供差分引擎物化演化增量。
+     */
+    public ActiveSlotLedgerIndex getActiveSlotLedgerIndex() {
+        return ledgerIndex;
+    }
+
     private void syncToHippocampalGraph(StructuredEpisodicFact fact) {
         if (hippocampalGraphEngine == null || fact.unitEmbedding1024() == null) {
             return;

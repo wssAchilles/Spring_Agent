@@ -37,7 +37,7 @@ public final class QueryFocusedMultiWindowExtractor {
     }
 
     /**
-     * 对长文本按查询语义与数值实体锚点提取不重叠 Top-K 局部窗口，按原文偏移升序拼接并返回。
+     * 对长文本按查询语义与数值实体锚点提取不重叠 Top-K 局部窗口，按原文偏移升序拼接并返回（默认保留首窗保护）。
      */
     public static String extractMultiWindowEvidence(
             String title,
@@ -46,6 +46,22 @@ public final class QueryFocusedMultiWindowExtractor {
             int maxTotalChars,
             int windowChars,
             int maxWindows
+    ) {
+        return extractMultiWindowEvidence(title, fullContent, focusQuery, maxTotalChars, windowChars, maxWindows, true);
+    }
+
+    /**
+     * Phase 12.2 (HIB-OD) 扩展重载：支持关闭强制首窗（{@code forceIncludeHeadWindow = false}），
+     * 消除 950 字符无关首窗税，同时若未入选首窗则附加 {@code <= 140} 字符紧凑首行锚点保留主体声明。
+     */
+    public static String extractMultiWindowEvidence(
+            String title,
+            String fullContent,
+            String focusQuery,
+            int maxTotalChars,
+            int windowChars,
+            int maxWindows,
+            boolean forceIncludeHeadWindow
     ) {
         if (fullContent == null || fullContent.isEmpty()) {
             return "";
@@ -145,7 +161,7 @@ public final class QueryFocusedMultiWindowExtractor {
         if (!ranked.isEmpty()) {
             chosen.add(ranked.get(0));
         }
-        if (safeMaxWindows >= 2 && !scored.isEmpty()) {
+        if (forceIncludeHeadWindow && safeMaxWindows >= 2 && !scored.isEmpty()) {
             ScoredWindow head = scored.get(0);
             if (!overlapsSignificantly(head.start(), head.end(), chosen)) {
                 chosen.add(head);
@@ -166,6 +182,12 @@ public final class QueryFocusedMultiWindowExtractor {
         sb.append("[Query-Focused Multi-Window View | title=").append(safeTitle)
                 .append(" | totalChars=").append(len)
                 .append(" | windows=").append(chosen.size()).append("]\n");
+        if (!forceIncludeHeadWindow && (chosen.isEmpty() || chosen.get(0).start() > 0)) {
+            String compactHead = fullContent.substring(0, Math.min(140, len)).replace('\n', ' ').trim();
+            if (!compactHead.isEmpty()) {
+                sb.append("[HeadAnchor: ").append(compactHead).append("]\n");
+            }
+        }
         for (ScoredWindow w : chosen) {
             String header = "\n[Offset: " + w.start() + ".." + w.end() + " / " + len + "]\n";
             int remain = safeMaxTotal - sb.length() - header.length();

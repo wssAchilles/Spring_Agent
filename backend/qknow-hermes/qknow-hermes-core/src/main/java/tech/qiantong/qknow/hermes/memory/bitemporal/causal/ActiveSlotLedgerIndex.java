@@ -190,6 +190,14 @@ public class ActiveSlotLedgerIndex {
         return activeFunctionalSlots.get(SlotKey.of(scopeId, entityKey, attrKey));
     }
 
+    /**
+     * Phase 13.3 (NS-DDV) 新增：按完整域只读返回含 {@code SUPERSEDED} 历史演化链的全量事实快照。
+     */
+    public synchronized List<StructuredEpisodicFact> listAllFactsForScope(String scopeId) {
+        List<StructuredEpisodicFact> list = allFactsByScope.get(SlotKey.normalize(scopeId));
+        return list == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(list));
+    }
+
     public synchronized int countSupersededFacts(String scopeId) {
         List<StructuredEpisodicFact> list = allFactsByScope.get(SlotKey.normalize(scopeId));
         if (list == null) {
