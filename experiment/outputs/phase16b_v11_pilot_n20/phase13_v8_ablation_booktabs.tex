@@ -1,0 +1,18 @@
+\begin{table*}[t]
+\centering
+\caption{H-NSCDS v8 (H-PMSE + FASAP + NS-DDV) 跨四大真实公开基准对比实证结果（百炼 deepseek-v4.1-flash + text-embedding-v4）}
+\label{tab:hnscds_phase13_v8_real_ablation}
+\begin{tabular}{lcccccccccc}
+\toprule
+Variant & EM ($\uparrow$) & F1 ($\uparrow$) & Hotpot & MuSiQue & LongMem & Table & CacheRatio ($\uparrow$) & SpecHit & UncachedTok ($\downarrow$) & Latency(ms) ($\downarrow$) \\
+\midrule
+G6\_HNSCDS\_V2\_FULL & 0.613 & 0.743 & 0.790 & 0.803 & 0.660 & 0.719 & 0.679 & 0.15 & 2841 & 7878 \\
+G22\_HNSCDS\_V6\_ULTIMATE & 0.713 & 0.834$^{**}$ & 0.857 & 0.841 & 0.827 & 0.810 & 0.772 & 0.00 & 3853 & 10218 \\
+G26\_HNSCDS\_V7\_ULTIMATE & 0.675 & 0.815$^{*}$ & 0.845 & 0.840 & 0.744 & 0.831 & 0.747 & 0.00 & 4151 & 10818 \\
+G30\_HNSCDS\_V8\_ULTIMATE & 0.650 & 0.792 & 0.823 & 0.837 & 0.709 & 0.798 & 0.743 & 0.00 & 4359 & 10626 \\
+G34\_HNSCDS\_V9\_ULTIMATE & 0.763 & 0.857$^{***}$ & 0.898 & 0.875 & 0.786 & 0.871 & 0.655 & 0.00 & 4682 & 13607 \\
+G38\_HNSCDS\_V10\_ULTIMATE & 0.763 & 0.846$^{**}$ & 0.908 & 0.890 & 0.785 & 0.800 & 0.642 & 0.00 & 5096 & 13587 \\
+G42\_HNSCDS\_V11\_ULTIMATE & 0.713 & 0.816 & 0.892 & 0.800 & 0.699 & 0.872 & 0.783 & 0.00 & 3931 & 13225 \\
+\bottomrule
+\end{tabular}
+\end{table*}

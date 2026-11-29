@@ -1,0 +1,14 @@
+\begin{table*}[t]
+\centering
+\caption{H-NSCDS v2 跨四大真实公开基准正交消融实证结果（百炼 deepseek-v4.1-flash + text-embedding-v4）}
+\label{tab:hnscds_phase7_real_ablation}
+\begin{tabular}{lcccccccccc}
+\toprule
+Variant & EM ($\uparrow$) & F1 ($\uparrow$) & Hotpot & MuSiQue & LongMem & Table & CacheRatio ($\uparrow$) & SpecHit & UncachedTok ($\downarrow$) & Latency(ms) ($\downarrow$) \\
+\midrule
+G6\_HNSCDS\_V2\_FULL & 0.588 & 0.696 & 0.890 & 0.695 & 0.649 & 0.549 & 0.685 & 0.01 & 3007 & 7584 \\
+G54\_HNSCDS\_V14\_ULTIMATE & 0.638 & 0.750 & 0.890 & 0.732 & 0.719 & 0.660 & 0.781 & 0.01 & 3868 & 11742 \\
+G62\_HNSCDS\_V16\_UNIFIED & 0.675 & 0.785$^{**}$ & 0.890 & 0.857 & 0.710 & 0.683 & 0.834 & 0.33 & 2727 & 6846 \\
+\bottomrule
+\end{tabular}
+\end{table*}

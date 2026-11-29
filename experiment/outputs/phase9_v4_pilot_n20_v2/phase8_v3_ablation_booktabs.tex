@@ -1,0 +1,14 @@
+\begin{table*}[t]
+\centering
+\caption{H-NSCDS v3 跨四大真实公开基准对比实证结果（百炼 deepseek-v4.1-flash + text-embedding-v4）}
+\label{tab:hnscds_phase8_v3_real_ablation}
+\begin{tabular}{lcccccccccc}
+\toprule
+Variant & EM ($\uparrow$) & F1 ($\uparrow$) & Hotpot & MuSiQue & LongMem & Table & CacheRatio ($\uparrow$) & SpecHit & UncachedTok ($\downarrow$) & Latency(ms) ($\downarrow$) \\
+\midrule
+G6\_HNSCDS\_V2\_FULL & 0.613 & 0.743 & 0.790 & 0.803 & 0.660 & 0.719 & 0.679 & 0.15 & 2841 & 7878 \\
+G10\_HNSCDS\_V3\_ULTIMATE & 0.625 & 0.761 & 0.792 & 0.813 & 0.611 & 0.826 & 0.732 & 0.17 & 3767 & 10623 \\
+G14\_HNSCDS\_V4\_ULTIMATE & 0.600 & 0.743 & 0.819 & 0.783 & 0.557 & 0.813 & 0.745 & 0.26 & 3412 & 8652 \\
+\bottomrule
+\end{tabular}
+\end{table*}
