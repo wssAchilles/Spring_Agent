@@ -39,6 +39,7 @@ public class StepEvidenceDriftTracker {
         final List<StepDriftTransitionReceipt> transitions = new ArrayList<>();
         final List<StepComputeRoutingReceipt> computeReceipts = new ArrayList<>();
         final List<EpistemicDampedComputeReceipt> dampedReceipts = new ArrayList<>();
+        final List<MonotonicDualSystemReceipt> dualSystemReceipts = new ArrayList<>();
     }
 
     private final HypersphericalSupernetRouter supernetRouter;
@@ -284,6 +285,221 @@ public class StepEvidenceDriftTracker {
             state.computeReceipts.add(base);
             state.dampedReceipts.add(dampedReceipt);
             return dampedReceipt;
+        }
+    }
+
+    /**
+     * Phase 12.1 (M-DSG) 新增：不可逆单调双系统思考门控观测方法。
+     * <p>
+     * 严禁调用会提前将 {@code state.thinkingActivated} 置为 {@code true} 的旁路超网路径，
+     * 仅根据 {@link MonotonicDualSystemReceipt#chosenEffort()} 严格单调更新思考激活态，
+     * 彻底消除 {@code NONE = 0} 死区并维持 100% 协议零冲突。
+     * </p>
+     */
+    public MonotonicDualSystemReceipt observeStepWithMonotonicDualSystem(
+            String requestId,
+            String question,
+            String toolName,
+            String observationText,
+            MonotonicDualSystemSignal dualSignal,
+            MonotonicDualSystemGate dualGate,
+            StepComputePolicy policy,
+            HnscdsAblationConfig ablationConfig
+    ) {
+        MonotonicDualSystemSignal safeDual = Objects.requireNonNull(dualSignal, "MonotonicDualSystemSignal 不能为空");
+        MonotonicDualSystemGate safeGate = dualGate != null ? dualGate : new MonotonicDualSystemGate();
+        StepComputePolicy safePolicy = policy != null ? policy : new StepComputePolicy();
+        String safeReq = (requestId == null || requestId.isBlank()) ? "req-drift" : requestId;
+        RequestDriftState state = stateByRequest.computeIfAbsent(safeReq, k -> new RequestDriftState());
+
+        float[] currVec = embeddingResolver.resolveUnit1024(observationText);
+        float[] queryVec = embeddingResolver.resolveUnit1024(question);
+        EpistemicDampingSignal dampingSig = safeDual.dampingSignal();
+        StepManifoldDifficultySignal manifoldSig = dampingSig.manifoldSignal();
+        double stepConf = manifoldSig.priorRejectCount() > 0 ? 0.40 : 0.85;
+
+        synchronized (state) {
+            state.stepCounter++;
+            int stepIdx = state.stepCounter;
+            float[] prevVec = state.lastEvidenceVec1024;
+            double driftSq = (prevVec == null)
+                    ? 0.0
+                    : HypersphericalSupernetRouter.computeSquaredChordDrift(prevVec, currVec);
+
+            // 仅记录只读漂移凭单，绝不令旁路 supernet 提前污染 state.thinkingActivated
+            StepDriftTransitionReceipt driftReceipt = new StepDriftTransitionReceipt(
+                    safeReq,
+                    stepIdx,
+                    toolName,
+                    driftSq,
+                    stepConf,
+                    driftSq > HypersphericalSupernetRouter.DEFAULT_DRIFT_REPLAN_THRESHOLD,
+                    false,
+                    SupernetTopologyOperator.SINGLE_REACT,
+                    state.thinkingActivated ? DeepSeekReasoningEffort.LOW : DeepSeekReasoningEffort.NONE,
+                    System.currentTimeMillis()
+            );
+
+            state.lastEvidenceVec1024 = currVec;
+            state.evidenceWindow.addLast(currVec);
+            while (state.evidenceWindow.size() > MAX_EVIDENCE_WINDOW) {
+                state.evidenceWindow.pollFirst();
+            }
+            state.transitions.add(driftReceipt);
+
+            StepManifoldDifficultySignal enrichedManifold = manifoldSig.withChordDriftSq(
+                    Math.max(driftSq, manifoldSig.chordDriftSq())
+            );
+            EpistemicDampingSignal enrichedDamping = new EpistemicDampingSignal(
+                    enrichedManifold,
+                    dampingSig.geodesicInnovationDeltaI(),
+                    dampingSig.consecutiveLowInnovationSteps(),
+                    dampingSig.cumulativeCompletionTokens(),
+                    dampingSig.maxThinkTokenBudget(),
+                    dampingSig.pureRetrievalStep()
+            );
+            MonotonicDualSystemSignal enrichedDual = new MonotonicDualSystemSignal(
+                    enrichedDamping,
+                    safeDual.escfRiskScore(),
+                    safeDual.escfEscalationRequired(),
+                    safeDual.s1FastStepsElapsed(),
+                    safeDual.maxS1FastSteps(),
+                    safeDual.simpleReadOnlyTurn(),
+                    safeDual.minCandidateMargin()
+            );
+
+            MonotonicDualSystemReceipt mdsgReceipt = safeGate.decideStep(
+                    safeReq,
+                    stepIdx,
+                    queryVec,
+                    enrichedDual,
+                    List.copyOf(state.evidenceWindow),
+                    safePolicy
+            );
+            state.latestRecommendedEffort = mdsgReceipt.chosenEffort();
+            state.latestRecommendedMaxTokens = mdsgReceipt.recommendedMaxCompletionTokens();
+            if (mdsgReceipt.chosenEffort().thinkingEnabled()) {
+                state.thinkingActivated = true;
+            }
+            if (mdsgReceipt.delegatedDampedReceipt() != null) {
+                state.dampedReceipts.add(mdsgReceipt.delegatedDampedReceipt());
+                state.computeReceipts.add(mdsgReceipt.delegatedDampedReceipt().baseReceipt());
+            }
+            state.dualSystemReceipts.add(mdsgReceipt);
+            return mdsgReceipt;
+        }
+    }
+
+    /**
+     * Phase 21 (PIC-SE) 步级漂移与紧致纯检索早阻尼单调双系统协同观测。
+     */
+    public MonotonicDualSystemReceipt observeStepWithMonotonicDualSystemV16(
+            String requestId,
+            String question,
+            String toolName,
+            String observationText,
+            MonotonicDualSystemSignal dualSignal,
+            MonotonicDualSystemGate dualGate,
+            StepComputePolicy policy,
+            StepComputePolicy.CompactRetrievalComputeConfig compactConfig,
+            HnscdsAblationConfig ablationConfig
+    ) {
+        MonotonicDualSystemSignal safeDual = Objects.requireNonNull(dualSignal, "MonotonicDualSystemSignal 不能为空");
+        MonotonicDualSystemGate safeGate = dualGate != null ? dualGate : new MonotonicDualSystemGate();
+        StepComputePolicy safePolicy = policy != null ? policy : new StepComputePolicy();
+        StepComputePolicy.CompactRetrievalComputeConfig cfg = compactConfig != null
+                ? compactConfig : StepComputePolicy.CompactRetrievalComputeConfig.defaults();
+        String safeReq = (requestId == null || requestId.isBlank()) ? "req-drift" : requestId;
+        RequestDriftState state = stateByRequest.computeIfAbsent(safeReq, k -> new RequestDriftState());
+
+        float[] currVec = embeddingResolver.resolveUnit1024(observationText);
+        float[] queryVec = embeddingResolver.resolveUnit1024(question);
+        EpistemicDampingSignal dampingSig = safeDual.dampingSignal();
+        StepManifoldDifficultySignal manifoldSig = dampingSig.manifoldSignal();
+        double stepConf = manifoldSig.priorRejectCount() > 0 ? 0.40 : 0.85;
+
+        synchronized (state) {
+            state.stepCounter++;
+            int stepIdx = state.stepCounter;
+            float[] prevVec = state.lastEvidenceVec1024;
+            double driftSq = (prevVec == null)
+                    ? 0.0
+                    : HypersphericalSupernetRouter.computeSquaredChordDrift(prevVec, currVec);
+
+            StepDriftTransitionReceipt driftReceipt = new StepDriftTransitionReceipt(
+                    safeReq,
+                    stepIdx,
+                    toolName,
+                    driftSq,
+                    stepConf,
+                    driftSq > HypersphericalSupernetRouter.DEFAULT_DRIFT_REPLAN_THRESHOLD,
+                    false,
+                    SupernetTopologyOperator.SINGLE_REACT,
+                    state.thinkingActivated ? DeepSeekReasoningEffort.LOW : DeepSeekReasoningEffort.NONE,
+                    System.currentTimeMillis()
+            );
+
+            state.lastEvidenceVec1024 = currVec;
+            state.evidenceWindow.addLast(currVec);
+            while (state.evidenceWindow.size() > MAX_EVIDENCE_WINDOW) {
+                state.evidenceWindow.pollFirst();
+            }
+            state.transitions.add(driftReceipt);
+
+            StepManifoldDifficultySignal enrichedManifold = manifoldSig.withChordDriftSq(
+                    Math.max(driftSq, manifoldSig.chordDriftSq())
+            );
+            EpistemicDampingSignal enrichedDamping = new EpistemicDampingSignal(
+                    enrichedManifold,
+                    dampingSig.geodesicInnovationDeltaI(),
+                    dampingSig.consecutiveLowInnovationSteps(),
+                    dampingSig.cumulativeCompletionTokens(),
+                    dampingSig.maxThinkTokenBudget(),
+                    dampingSig.pureRetrievalStep()
+            );
+            MonotonicDualSystemSignal enrichedDual = new MonotonicDualSystemSignal(
+                    enrichedDamping,
+                    safeDual.escfRiskScore(),
+                    safeDual.escfEscalationRequired(),
+                    safeDual.s1FastStepsElapsed(),
+                    safeDual.maxS1FastSteps(),
+                    safeDual.simpleReadOnlyTurn(),
+                    safeDual.minCandidateMargin()
+            );
+
+            MonotonicDualSystemReceipt mdsgReceipt = safeGate.decideStepV16Unified(
+                    safeReq,
+                    stepIdx,
+                    queryVec,
+                    enrichedDual,
+                    List.copyOf(state.evidenceWindow),
+                    safePolicy,
+                    cfg
+            );
+            state.latestRecommendedEffort = mdsgReceipt.chosenEffort();
+            state.latestRecommendedMaxTokens = mdsgReceipt.recommendedMaxCompletionTokens();
+            if (mdsgReceipt.chosenEffort().thinkingEnabled()) {
+                state.thinkingActivated = true;
+            }
+            if (mdsgReceipt.delegatedDampedReceipt() != null) {
+                state.dampedReceipts.add(mdsgReceipt.delegatedDampedReceipt());
+                state.computeReceipts.add(mdsgReceipt.delegatedDampedReceipt().baseReceipt());
+            }
+            state.dualSystemReceipts.add(mdsgReceipt);
+            return mdsgReceipt;
+        }
+    }
+
+    public List<MonotonicDualSystemReceipt> getDualSystemReceipts(String requestId) {
+        if (requestId == null) {
+            return List.of();
+        }
+        RequestDriftState state = stateByRequest.get(requestId);
+        if (state == null) {
+            return List.of();
+        }
+        synchronized (state) {
+            return Collections.unmodifiableList(new ArrayList<>(state.dualSystemReceipts));
         }
     }
 

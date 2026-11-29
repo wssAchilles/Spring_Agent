@@ -557,6 +557,220 @@ public class StepComputePolicy {
         );
     }
 
+    /**
+     * Phase 21 (PIC-SE) 纯检索早阻尼与紧致预算配置（严格对齐红线类 PrefixInvariantBudgetCoordinator 下界 768/1280/2048）。
+     */
+    public record CompactRetrievalComputeConfig(
+            double pureRetrievalMediumFloor,
+            int earlyDampingStartStep,
+            int compactLowCap,
+            int compactMediumCap,
+            int compactHighCap
+    ) {
+        public static CompactRetrievalComputeConfig defaults() {
+            return new CompactRetrievalComputeConfig(0.62, 2, 768, 1280, 2048);
+        }
+
+        public int minCapForEffort(DeepSeekReasoningEffort effort) {
+            if (effort == null || effort == DeepSeekReasoningEffort.NONE) {
+                return 512;
+            }
+            return switch (effort) {
+                case LOW -> compactLowCap;
+                case MEDIUM -> compactMediumCap;
+                case HIGH -> compactHighCap;
+                default -> compactLowCap;
+            };
+        }
+    }
+
+    /**
+     * Phase 21 (PIC-SE 定理 21.3)：前缀不变单根约束下的步级解码预算紧致早阻尼控算。
+     * <p>
+     * 对无硬错误、无桥接分叉的纯只读检索步将阻尼激活窗提前至 {@code stepIndex >= 2} 并抬高 LOW->MEDIUM 门槛至 0.62，
+     * 消除 MuSiQue 常规多跳检索长期锁定 MEDIUM(1792) 造成的 2.2x 输出膨胀；一旦出现纠偏驳回或真实分叉立即重置 {@code gamma = 1.0}。
+     * </p>
+     */
+    public EpistemicDampedComputeReceipt decideStepEffortV16Unified(
+            String requestId,
+            int stepIndex,
+            boolean sessionThinkingAlreadyActive,
+            float[] queryUnit1024,
+            EpistemicDampingSignal dampingSignal,
+            List<float[]> historicalEvidenceWindow,
+            CompactRetrievalComputeConfig compactConfig
+    ) {
+        EpistemicDampingSignal safeDamping = Objects.requireNonNull(dampingSignal, "EpistemicDampingSignal 不能为空");
+        CompactRetrievalComputeConfig cfg = compactConfig != null ? compactConfig : CompactRetrievalComputeConfig.defaults();
+        StepManifoldDifficultySignal rawSignal = safeDamping.manifoldSignal();
+
+        double deltaI = safeDamping.geodesicInnovationDeltaI();
+        int lowInnovStreak = safeDamping.consecutiveLowInnovationSteps();
+        double psi = clamp01((double) safeDamping.cumulativeCompletionTokens() / safeDamping.maxThinkTokenBudget());
+        // 深跳(>=3)且新息持续涌入、无低新颖度空转时保护桥接推理能力，防止过度锁死至 LOW
+        boolean deepHopActiveFlow = rawSignal.hopDepth() >= 3
+                && deltaI >= DEFAULT_INNOVATION_THRESHOLD
+                && lowInnovStreak == 0
+                && psi < 0.45;
+        boolean pureNoForkNoReject = safeDamping.pureRetrievalStep()
+                && rawSignal.priorRejectCount() == 0
+                && !rawSignal.bridgeForkAmbiguity()
+                && !deepHopActiveFlow;
+
+        boolean dampingWindowActive = pureNoForkNoReject
+                ? (stepIndex >= cfg.earlyDampingStartStep() || lowInnovStreak >= 1 || psi >= 0.45)
+                : (stepIndex >= 4 || lowInnovStreak >= 2 || psi >= 0.55);
+
+        StepManifoldDifficultySignal correctedSignal = rawSignal;
+        boolean phaseCorrected = false;
+        if (pureNoForkNoReject && rawSignal.phase() != CognitiveStepPhase.EXPLORE_RETRIEVE) {
+            correctedSignal = new StepManifoldDifficultySignal(
+                    CognitiveStepPhase.EXPLORE_RETRIEVE,
+                    rawSignal.topKCandidateVectors(),
+                    rawSignal.chordDriftSq(),
+                    rawSignal.specRiskScore(),
+                    Math.min(3, Math.max(1, rawSignal.hopDepth())),
+                    rawSignal.priorRejectCount(),
+                    rawSignal.bridgeForkAmbiguity(),
+                    rawSignal.bridgeTop2Margin(),
+                    DeepSeekReasoningEffort.LOW,
+                    rawSignal.isolatedContext()
+            );
+            phaseCorrected = true;
+        }
+
+        CognitiveStepPhase safePhase = correctedSignal.phase();
+        List<float[]> effectiveCandidates = new ArrayList<>(correctedSignal.topKCandidateVectors());
+        if (effectiveCandidates.size() < 2 && historicalEvidenceWindow != null && !historicalEvidenceWindow.isEmpty()) {
+            for (float[] histVec : historicalEvidenceWindow) {
+                if (histVec != null && histVec.length > 0) {
+                    effectiveCandidates.add(histVec);
+                }
+            }
+        }
+        double sphericalVar = computeSphericalVariance(effectiveCandidates);
+        TopCosineStats stats = computeTopCosineStats(queryUnit1024, effectiveCandidates);
+        double effectiveMargin = correctedSignal.bridgeForkAmbiguity()
+                ? Math.min(stats.top2Margin(), correctedSignal.bridgeTop2Margin())
+                : stats.top2Margin();
+        double ambiguity = 1.0 - Math.max(0.0, Math.min(1.0, effectiveMargin * 2.5));
+        double normDrift = clamp01(correctedSignal.chordDriftSq());
+        double hopFactor = clamp01(Math.max(0, correctedSignal.hopDepth() - 1) / 3.0);
+        double bridgeForkTerm = correctedSignal.bridgeForkAmbiguity() ? 0.14 : 0.0;
+        double supernetPriorCost = correctedSignal.supernetPriorEffort().normalizedCost();
+
+        double topoWeight = 1.0 + 1.5 * hopFactor + (safePhase == CognitiveStepPhase.CODEACT_PROGRAM ? 0.6 : 0.0)
+                + (safePhase == CognitiveStepPhase.VERIFY_SYNTHESIZE || safePhase == CognitiveStepPhase.DECOMPOSE ? 1.0 : 0.0);
+
+        double rawDifficulty = clamp01(
+                0.24 * safePhase.phasePrior()
+                        + 0.16 * stats.firstHitResidual()
+                        + 0.14 * sphericalVar
+                        + 0.10 * ambiguity
+                        + 0.10 * normDrift
+                        + 0.10 * correctedSignal.specRiskScore()
+                        + (pureNoForkNoReject ? 0.08 * hopFactor : 0.14 * hopFactor)
+                        + 0.10 * supernetPriorCost
+                        + bridgeForkTerm
+                        + (correctedSignal.priorRejectCount() > 0 ? Math.min(0.40, 0.18 * correctedSignal.priorRejectCount()) : 0.0)
+        );
+
+        double gamma;
+        StringBuilder dampReason = new StringBuilder("v16Unified:");
+        if (phaseCorrected) {
+            dampReason.append("pureRetrievalPhaseLocked+");
+        }
+        if (correctedSignal.priorRejectCount() >= 1 || correctedSignal.bridgeForkAmbiguity()
+                || safePhase == CognitiveStepPhase.CODEACT_PROGRAM
+                || safePhase == CognitiveStepPhase.COUNTERFACTUAL_REPAIR) {
+            gamma = 1.0;
+            dampReason.append("criticalResetGamma1.0");
+        } else if (!dampingWindowActive) {
+            gamma = 1.0;
+            dampReason.append("initialExploreGamma1.0");
+        } else {
+            double innovPenalty = 3.5 * Math.max(0.0, DEFAULT_INNOVATION_THRESHOLD - deltaI);
+            double streakPenalty = 0.35 * Math.max(0, lowInnovStreak);
+            double budgetPenalty = 1.25 * Math.max(0.0, psi - 0.35);
+            gamma = Math.max(DEFAULT_GAMMA_MIN, Math.exp(-(innovPenalty + streakPenalty + budgetPenalty)));
+            dampReason.append(String.format(java.util.Locale.ROOT, "earlyDampGamma=%.3f(dI=%.3f,streak=%d,psi=%.2f)",
+                    gamma, deltaI, lowInnovStreak, psi));
+        }
+
+        double dampedDifficulty = clamp01(rawDifficulty * gamma);
+        double[] baseTh = calibratedThresholds;
+        double[] effectiveTh = pureNoForkNoReject
+                ? new double[]{baseTh[0], Math.max(baseTh[1], cfg.pureRetrievalMediumFloor()), Math.max(baseTh[2], 0.85)}
+                : baseTh;
+
+        DeepSeekReasoningEffort rawEffort = classifyEffortWithSignals(
+                rawDifficulty, safePhase, correctedSignal, effectiveTh, sessionThinkingAlreadyActive);
+        DeepSeekReasoningEffort dampedEffort = classifyEffortWithSignals(
+                dampedDifficulty, safePhase, correctedSignal, effectiveTh, sessionThinkingAlreadyActive);
+
+        boolean downshifted = dampedEffort.ordinal() < rawEffort.ordinal();
+        if (pureNoForkNoReject && (dampingWindowActive || lowInnovStreak >= 1 || deltaI < DEFAULT_INNOVATION_THRESHOLD)) {
+            if (dampedEffort == DeepSeekReasoningEffort.HIGH || dampedEffort == DeepSeekReasoningEffort.MEDIUM) {
+                dampedEffort = DeepSeekReasoningEffort.LOW;
+                downshifted = true;
+                dampReason.append("+pureRetrievalCompactLow");
+            }
+        }
+        if (!correctedSignal.isolatedContext() && sessionThinkingAlreadyActive && dampedEffort == DeepSeekReasoningEffort.NONE) {
+            dampedEffort = DeepSeekReasoningEffort.LOW;
+            dampReason.append("+linearThinkingFloor");
+        }
+
+        int rawMinCap = cfg.minCapForEffort(dampedEffort);
+        // Step >= 1 且非连续低新颖度空转(streak<2, psi<0.55)时保障 1024 Token 安全综合帽，避免思考链截断重试
+        boolean allowSafeStep1LowCap = dampedEffort == DeepSeekReasoningEffort.LOW
+                && stepIndex >= 1
+                && lowInnovStreak < 2
+                && psi < 0.55;
+        int baseCap = allowSafeStep1LowCap ? Math.max(rawMinCap, 1024) : rawMinCap;
+        int floorCap = baseCap;
+        int recommendedMaxTokens = Math.max(floorCap,
+                Math.min(DEFAULT_MAX_OUTPUT_CAP, (int) Math.floor(baseCap * Math.max(gamma, 0.75))));
+
+        totalStepDecisions.incrementAndGet();
+        v6DampedDecisions.incrementAndGet();
+        if (downshifted) {
+            dampingDownshifts.incrementAndGet();
+        }
+        totalBudgetCapTokensSaved.addAndGet(Math.max(0, DEFAULT_MAX_OUTPUT_CAP - recommendedMaxTokens));
+        effortCounters.get(dampedEffort).incrementAndGet();
+
+        StepComputeRoutingReceipt baseReceipt = new StepComputeRoutingReceipt(
+                requestId,
+                stepIndex,
+                safePhase,
+                correctedSignal.isolatedContext(),
+                sphericalVar,
+                stats.firstHitResidual(),
+                effectiveMargin,
+                dampedDifficulty,
+                topoWeight,
+                dampedEffort,
+                effectiveTh,
+                conformalCalibrated,
+                dampReason.toString(),
+                System.currentTimeMillis()
+        );
+
+        return new EpistemicDampedComputeReceipt(
+                baseReceipt,
+                rawDifficulty,
+                gamma,
+                dampedDifficulty,
+                deltaI,
+                lowInnovStreak,
+                psi,
+                recommendedMaxTokens,
+                downshifted,
+                dampReason.toString()
+        );
+    }
+
     private static DeepSeekReasoningEffort classifyEffortWithSignals(
             double score,
             CognitiveStepPhase safePhase,

@@ -24,7 +24,7 @@ public class MonotonicBranchAcceptanceArbiter {
     private final AtomicLong rejectedFlipProtections = new AtomicLong(0L);
 
     /**
-     * 执行非对称证据支配仲裁裁决。
+     * 执行非对称证据支配仲裁裁决（Phase 10.2 既有 9 参签名，向后 100% 兼容）。
      */
     public MonotonicBranchAcceptanceReceipt arbitrate(
             String executionId,
@@ -37,13 +37,87 @@ public class MonotonicBranchAcceptanceArbiter {
             boolean newCodeActPassed,
             double acceptanceMarginDelta
     ) {
+        return arbitrateWithSlotClosure(
+                executionId,
+                primaryEval,
+                primarySpecHardViolation,
+                primaryMissingRequiredTool,
+                false,
+                candidateEval,
+                candidateSpecHardViolation,
+                false,
+                newObjectiveWitnessCount,
+                newCodeActPassed,
+                acceptanceMarginDelta
+        );
+    }
+
+    /**
+     * Phase 12.3 (ESCF) 扩展重载：接入结构化证据槽位客观缺陷判定。
+     * <p>
+     * 仅当原答命中 ESCF 客观硬缺陷（如表内实体截断、分母口径未核验、竞争分支未闭合或枚举见证漏写）
+     * 且候选分支消除了全部硬缺陷时解锁纠偏采纳；若原答与候选均无客观硬缺陷，则严格锁死反谄媚边界。
+     * </p>
+     */
+    public MonotonicBranchAcceptanceReceipt arbitrateWithSlotClosure(
+            String executionId,
+            NeuroSymbolicBranchEvaluator.BranchEvaluationOutcome primaryEval,
+            boolean primarySpecHardViolation,
+            boolean primaryMissingRequiredTool,
+            boolean primarySlotObjectiveDefect,
+            NeuroSymbolicBranchEvaluator.BranchEvaluationOutcome candidateEval,
+            boolean candidateSpecHardViolation,
+            boolean candidateSlotObjectiveDefect,
+            int newObjectiveWitnessCount,
+            boolean newCodeActPassed,
+            double acceptanceMarginDelta
+    ) {
+        return arbitrateWithDirectedClosure(
+                executionId,
+                primaryEval,
+                primarySpecHardViolation,
+                primaryMissingRequiredTool,
+                primarySlotObjectiveDefect,
+                false,
+                candidateEval,
+                candidateSpecHardViolation,
+                candidateSlotObjectiveDefect,
+                false,
+                newObjectiveWitnessCount,
+                newCodeActPassed,
+                acceptanceMarginDelta
+        );
+    }
+
+    /**
+     * Phase 18.1 (DHV-CG) 扩展重载：将 0 语料命中先验劫持与精确日期裸月份直接列为客观硬缺陷（定理 18.1）。
+     */
+    public MonotonicBranchAcceptanceReceipt arbitrateWithDirectedClosure(
+            String executionId,
+            NeuroSymbolicBranchEvaluator.BranchEvaluationOutcome primaryEval,
+            boolean primarySpecHardViolation,
+            boolean primaryMissingRequiredTool,
+            boolean primarySlotObjectiveDefect,
+            boolean primaryPriorOrPrecisionHardDefect,
+            NeuroSymbolicBranchEvaluator.BranchEvaluationOutcome candidateEval,
+            boolean candidateSpecHardViolation,
+            boolean candidateSlotObjectiveDefect,
+            boolean candidatePriorOrPrecisionHardDefect,
+            int newObjectiveWitnessCount,
+            boolean newCodeActPassed,
+            double acceptanceMarginDelta
+    ) {
         totalArbitrations.incrementAndGet();
         double safeMargin = acceptanceMarginDelta > 0.0 ? acceptanceMarginDelta : DEFAULT_ACCEPTANCE_MARGIN_DELTA;
 
         boolean primaryHardDefect = primarySpecHardViolation
                 || primaryMissingRequiredTool
+                || primarySlotObjectiveDefect
+                || primaryPriorOrPrecisionHardDefect
                 || (primaryEval != null && primaryEval.hardFailureDetected());
         boolean candidateHardDefect = candidateSpecHardViolation
+                || candidateSlotObjectiveDefect
+                || candidatePriorOrPrecisionHardDefect
                 || (candidateEval == null)
                 || candidateEval.hardFailureDetected();
         boolean hasNewWitness = newObjectiveWitnessCount > 0 || newCodeActPassed;
@@ -92,6 +166,43 @@ public class MonotonicBranchAcceptanceArbiter {
                 executionId, false, false, true,
                 primaryVal, candidateVal, safeMargin, false,
                 "REJECTED_INSUFFICIENT_VALUE_MARGIN"
+        );
+    }
+
+    /**
+     * Phase 19.3 (CW-CDCA / SU-FVA) 扩展重载：将表格物理列纲单位违约正式纳入客观硬缺陷集合。
+     */
+    public MonotonicBranchAcceptanceReceipt arbitrateWithClosedWorldAdjudication(
+            String executionId,
+            NeuroSymbolicBranchEvaluator.BranchEvaluationOutcome primaryEval,
+            boolean primarySpecHardViolation,
+            boolean primaryMissingRequiredTool,
+            boolean primarySlotObjectiveDefect,
+            boolean primaryPriorOrPrecisionHardDefect,
+            boolean primarySchemaUnitDefect,
+            NeuroSymbolicBranchEvaluator.BranchEvaluationOutcome candidateEval,
+            boolean candidateSpecHardViolation,
+            boolean candidateSlotObjectiveDefect,
+            boolean candidatePriorOrPrecisionHardDefect,
+            boolean candidateSchemaUnitDefect,
+            int newObjectiveWitnessCount,
+            boolean newCodeActPassed,
+            double acceptanceMarginDelta
+    ) {
+        return arbitrateWithDirectedClosure(
+                executionId,
+                primaryEval,
+                primarySpecHardViolation || primarySchemaUnitDefect,
+                primaryMissingRequiredTool,
+                primarySlotObjectiveDefect,
+                primaryPriorOrPrecisionHardDefect,
+                candidateEval,
+                candidateSpecHardViolation || candidateSchemaUnitDefect,
+                candidateSlotObjectiveDefect,
+                candidatePriorOrPrecisionHardDefect,
+                newObjectiveWitnessCount,
+                newCodeActPassed,
+                acceptanceMarginDelta
         );
     }
 

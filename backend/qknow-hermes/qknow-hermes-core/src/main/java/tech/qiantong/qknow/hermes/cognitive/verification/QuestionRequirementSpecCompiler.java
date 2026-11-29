@@ -50,6 +50,14 @@ public class QuestionRequirementSpecCompiler {
      * 将自然语言问题确定性编译为六维不可变 {@link QuestionRequirementSpec}。
      */
     public QuestionRequirementSpec compile(String question) {
+        return compile(question, true);
+    }
+
+    /**
+     * H-NSCDS v12 (Phase 17.1, EPB-TA) 带表格显式百分号列标志的契约编译重载。
+     * 当表格全为原始绝对计数（无 {@code %} / {@code share} 列）且问句未显式要求百分比时，解除强制 {@code %} 锁死。
+     */
+    public QuestionRequirementSpec compile(String question, boolean tableHasPercentColumn) {
         String safeQ = question == null ? "" : question.trim();
         String lower = safeQ.toLowerCase(Locale.ROOT);
         List<String> checklist = new ArrayList<>();
@@ -68,6 +76,7 @@ public class QuestionRequirementSpecCompiler {
                 "percentage", "percent", "%", "proportion", "share of", "ratio of", "百分比", "占比", "比重", "比例");
         boolean hasDiff = containsAny(lower,
                 "how much more", "how much less", "how much higher", "how much lower",
+                "how many more", "how many fewer", "how many less",
                 "difference between", "increase between", "decrease between", "change from",
                 "净增", "净减", "差值", "相差", "多了多少", "少了多少", "增加了多少", "减少了多少");
         boolean hasSignedDiff = containsAny(lower, "net change", "change from", "净增", "净减", "变化量");
@@ -106,7 +115,9 @@ public class QuestionRequirementSpecCompiler {
             checklist.add("CHECK_CODEACT_NUMERIC_ALIGNMENT");
         } else if (hasPercentOrRatio) {
             metricType = MetricType.RATIO_SHARE;
-            requiredUnit = (asksForEntityOnly || (containsAny(lower, "ratio", "比率")
+            boolean suppressImplicitPercent = !tableHasPercentColumn && !asksExplicitPercentage
+                    && !containsAny(lower, "%", "percent", "percentage", "百分比", "占比");
+            requiredUnit = (asksForEntityOnly || suppressImplicitPercent || (containsAny(lower, "ratio", "比率")
                     && !containsAny(lower, "%", "percent", "百分比", "占比")))
                     ? ""
                     : "%";
@@ -154,7 +165,8 @@ public class QuestionRequirementSpecCompiler {
         } else if (containsAny(lower, "decade", "century", "era", "年代", "世纪")) {
             granularity = EntityGranularity.DECADE_OR_PERIOD;
             checklist.add("CHECK_ENTITY_GRANULARITY_DECADE");
-        } else if (containsAny(lower, "what year", "which year", "what date", "when did", "哪一年", "哪一天", "何时")) {
+        } else if (containsAny(lower, "what year", "which year", "what date", "when did",
+                "when is", "when was", "when will", "哪一年", "哪一天", "何时")) {
             granularity = EntityGranularity.EXACT_DATE_OR_YEAR;
             checklist.add("CHECK_ENTITY_GRANULARITY_DATE");
         }

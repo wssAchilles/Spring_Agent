@@ -1,5 +1,6 @@
 package tech.qiantong.qknow.hermes.cognitive.tool;
 
+import tech.qiantong.qknow.hermes.cognitive.speculative.LatticeGatedSpeculativePrefetcher;
 import tech.qiantong.qknow.hermes.transaction.frontier.ToolSideEffectTier;
 
 import java.time.Duration;
@@ -69,6 +70,15 @@ public class BatchParallelReadCoordinator {
     public record BatchExecutionOutcome(
             List<String> orderedResults,
             BatchToolExecutionReceipt receipt
+    ) {}
+
+    /**
+     * Phase 21 (BPR-LM v2 + LG-STP v2) 融合投机预取命中的批量执行结果。
+     */
+    public record BatchPrefetchExecutionOutcome(
+            List<String> orderedResults,
+            BatchToolExecutionReceipt receipt,
+            int speculativeHitTasks
     ) {}
 
     private record SingleTaskResult(String output, long durationMs) {}
@@ -209,6 +219,82 @@ public class BatchParallelReadCoordinator {
                 wallClockMs, sumTaskMs, speedup, System.currentTimeMillis()
         );
         return new BatchExecutionOutcome(Collections.unmodifiableList(orderedList), receipt);
+    }
+
+    /**
+     * Phase 21 (LG-STP v2 × BPR-LM v2)：多工具批次执行前先 O(1) 探测并复用 BUFFERABLE 投机预取结果，
+     * 仅将未命中只读任务投入虚拟线程并发执行，非只读任务严格保持主线程屏障串行与原下标保序归并。
+     */
+    public BatchPrefetchExecutionOutcome executeOrderedWithPrefetch(
+            String requestId,
+            List<ToolInvocationTask> tasks,
+            Duration perTaskTimeout,
+            LatticeGatedSpeculativePrefetcher prefetcher,
+            long prefetchMaxWaitMs
+    ) {
+        String safeReq = (requestId == null || requestId.isBlank()) ? "req-bpr" : requestId;
+        if (tasks == null || tasks.isEmpty()) {
+            BatchToolExecutionReceipt emptyReceipt = new BatchToolExecutionReceipt(
+                    safeReq, 0, 0, 0, 0, 0L, 0L, 1.0, System.currentTimeMillis()
+            );
+            return new BatchPrefetchExecutionOutcome(List.of(), emptyReceipt, 0);
+        }
+        if (prefetcher == null) {
+            BatchExecutionOutcome base = executeOrdered(safeReq, tasks, perTaskTimeout);
+            return new BatchPrefetchExecutionOutcome(base.orderedResults(), base.receipt(), 0);
+        }
+
+        int n = tasks.size();
+        String[] finalResults = new String[n];
+        List<ToolInvocationTask> fallbackTasks = new ArrayList<>();
+        List<Integer> fallbackIndices = new ArrayList<>();
+        int specHitCount = 0;
+
+        for (int i = 0; i < n; i++) {
+            ToolInvocationTask task = tasks.get(i);
+            if (task != null && task.tier() == ToolSideEffectTier.BUFFERABLE) {
+                String hitVal = prefetcher.consumeCanonicalReadIfReady(
+                        safeReq,
+                        task.toolName(),
+                        task.argumentsJson(),
+                        task.tier(),
+                        Math.max(10L, prefetchMaxWaitMs),
+                        null
+                );
+                if (hitVal != null) {
+                    finalResults[i] = hitVal;
+                    specHitCount++;
+                    continue;
+                }
+            }
+            fallbackIndices.add(i);
+            fallbackTasks.add(task);
+        }
+
+        if (fallbackTasks.isEmpty()) {
+            BatchToolExecutionReceipt allHitReceipt = new BatchToolExecutionReceipt(
+                    safeReq, n, specHitCount, 0, 0, 1L, 1L, 1.0, System.currentTimeMillis()
+            );
+            return new BatchPrefetchExecutionOutcome(
+                    Collections.unmodifiableList(java.util.Arrays.asList(finalResults)),
+                    allHitReceipt,
+                    specHitCount
+            );
+        }
+
+        BatchExecutionOutcome fallbackOutcome = executeOrdered(safeReq, fallbackTasks, perTaskTimeout);
+        List<String> fbResults = fallbackOutcome.orderedResults();
+        for (int fi = 0; fi < fallbackIndices.size(); fi++) {
+            int origIdx = fallbackIndices.get(fi);
+            finalResults[origIdx] = (fi < fbResults.size() && fbResults.get(fi) != null) ? fbResults.get(fi) : "";
+        }
+        List<String> merged = new ArrayList<>(n);
+        Collections.addAll(merged, finalResults);
+        return new BatchPrefetchExecutionOutcome(
+                Collections.unmodifiableList(merged),
+                fallbackOutcome.receipt(),
+                specHitCount
+        );
     }
 
     public Map<String, Object> getTelemetryStats() {

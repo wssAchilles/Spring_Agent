@@ -61,13 +61,39 @@ public class PremiseGroundingAuditor {
             boolean topicShiftRiskDetected,
             boolean answerIsAbstention,
             boolean abstentionJustified,
-            String diagnosticHint
+            String diagnosticHint,
+            boolean contrastiveRefusalRequired,
+            String canonicalContrastiveRefusal
     ) {
+        /** 保持既有 7 参构造器 100% 向后兼容 */
+        public PremiseGroundingReport(
+                List<String> compoundAnchors,
+                List<String> missingAnchors,
+                List<String> partialHeadWordSubstitutions,
+                boolean topicShiftRiskDetected,
+                boolean answerIsAbstention,
+                boolean abstentionJustified,
+                String diagnosticHint
+        ) {
+            this(
+                    compoundAnchors,
+                    missingAnchors,
+                    partialHeadWordSubstitutions,
+                    topicShiftRiskDetected,
+                    answerIsAbstention,
+                    abstentionJustified,
+                    diagnosticHint,
+                    false,
+                    ""
+            );
+        }
+
         public PremiseGroundingReport {
             compoundAnchors = List.copyOf(compoundAnchors != null ? compoundAnchors : List.of());
             missingAnchors = List.copyOf(missingAnchors != null ? missingAnchors : List.of());
             partialHeadWordSubstitutions = List.copyOf(partialHeadWordSubstitutions != null ? partialHeadWordSubstitutions : List.of());
             diagnosticHint = diagnosticHint != null ? diagnosticHint : "";
+            canonicalContrastiveRefusal = canonicalContrastiveRefusal != null ? canonicalContrastiveRefusal : "";
         }
     }
 
@@ -117,6 +143,17 @@ public class PremiseGroundingAuditor {
             justifiedAbstentionsProtected.incrementAndGet();
         }
 
+        boolean contrastiveRequired = topicShiftRisk && !substitutions.isEmpty();
+        String canonicalContrastive = "";
+        if (contrastiveRequired) {
+            String firstSub = substitutions.get(0);
+            String[] pair = firstSub.split("\\s*->\\s*", 2);
+            String missingCompound = pair.length >= 1 ? pair[0].trim() : String.join(", ", missing);
+            String broaderHead = pair.length >= 2 ? pair[1].trim() : "a related topic";
+            canonicalContrastive = "The information provided is not enough. You mentioned "
+                    + broaderHead + " but not " + missingCompound + ".";
+        }
+
         return new PremiseGroundingReport(
                 List.copyOf(anchors),
                 missing,
@@ -124,7 +161,9 @@ public class PremiseGroundingAuditor {
                 topicShiftRisk,
                 isAbstain,
                 abstentionJustified,
-                hint
+                hint,
+                contrastiveRequired,
+                canonicalContrastive
         );
     }
 
@@ -138,6 +177,9 @@ public class PremiseGroundingAuditor {
                 || low.contains("never mentioned")
                 || low.contains("not provided")
                 || low.contains("information provided is not enough")
+                || low.contains("is insufficient")
+                || low.contains("insufficient—")
+                || low.contains("insufficient -")
                 || low.contains("not enough information")
                 || low.contains("insufficient information")
                 || low.contains("cannot determine")
